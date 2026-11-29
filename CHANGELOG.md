@@ -12,7 +12,7 @@ unchanged.
 Added:
 
 - **My REXX and Python stages** in the Palette lists `.rexx`, `.rex`,
-  and `.py` files from a scripts folder (default `C:\Users\<user>\pipes`
+  and `.py` files from a scripts folder (default `%USERPROFILE%/pipes`
   on Windows, `~/pipes` on macOS and Linux). **Change folder**
   remembers the path in `gui.json`. `--scripts-folder` sets it for this
   session. Drop a row onto the graph and Source gets a path relative to
