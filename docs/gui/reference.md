@@ -48,6 +48,14 @@ launched from. Relative paths in the pipeline resolve from that folder
 until you press **Change** next to **working directory** and then Stop
 and Run.
 
+`--scripts-folder PATH` lists that folder under **My REXX and Python
+stages** for this session. It does not rewrite `gui.json`. On Windows,
+from Command Prompt:
+
+```text
+pipe --gui --scripts-folder "C:\Users\John\pipes"
+```
+
 **Open** / **Save** / **Save as** use a small picker (Pipeline filter:
 `.pipe` and `.txt`). The picker starts in the open file’s folder, else
 the last folder a `.pipe` was opened or saved, else the working
@@ -60,14 +68,16 @@ confirms the copy. **newlines LF** or
 **newlines CRLF** follows the file. **UTF-8 BOM** appears when a BOM is
 present.
 
-Layout, **Show records**, and that last folder are stored in
-`gui.json` under the per-user config directory (`%APPDATA%\portable-pipelines`
-on Windows, `~/Library/Application Support/portable-pipelines` on
-macOS, `$XDG_CONFIG_HOME/portable-pipelines` or
-`~/.config/portable-pipelines` on Linux). A missing or corrupt file
+Layout, **Show records**, the last `.pipe` folder, and the My scripts
+folder are stored in `gui.json` under the per-user config directory
+(`%APPDATA%\portable-pipelines` on Windows, `~/Library/Application
+Support/portable-pipelines` on macOS, `$XDG_CONFIG_HOME/portable-pipelines`
+or `~/.config/portable-pipelines` on Linux). A missing or corrupt file
 uses the defaults. Extra keys are kept so later window layout can be
 added. **Run again**, **Step again**, and **Restart** do not rewrite
-it. `--layout` and `--show-records` override that launch only.
+it. `--layout`, `--show-records`, and `--scripts-folder` override that
+launch only. The default scripts folder is not written until you press
+**Change folder**.
 
 `untitled  • unsaved` means the Source text has no file yet, or
 differs from disk. Quit and the window close box ask **Save the
@@ -126,9 +136,38 @@ wheel and a bar, the same way Source does.
 - My REXX and Python stages
 - My pipes
 
-The last two groups are empty in this release. Drag a name onto the
-graph. On a blank canvas that stage becomes the start of the pipe, and
-Source shows its verb. Drag it near another stage: the nearest
+**My REXX and Python stages** lists the `.rexx`, `.rex`, and `.py`
+files in the My scripts folder (top level only). The muted line above
+the rows is that folder. **Change folder** opens the same folder
+picker as **working directory**. **Refresh** reads the folder again.
+The list also refreshes when the window regains focus, at most once
+every two seconds. If the folder does not exist yet, the heading shows
+**This folder does not exist yet.** and **Create folder**; the GUI
+does not create it until you press that button. If the folder exists
+and has no matching files, it says **No .rexx, .rex or .py files in
+this folder.** Hover a row for its first comment line and the full
+path.
+
+The default folder is `C:\Users\<user>\pipes` on Windows and `~/pipes`
+on macOS and Linux. **Change folder** stores the path in `gui.json`.
+`--scripts-folder` sets it for this session only.
+
+Drop a script row the same way as a built-in: onto the canvas, onto a
+connection point, or onto a connection to splice. Source gets a path
+relative to the working directory, written with `/` separators, so a
+saved `.pipe` can run on another system. `pipe` resolves that path
+from the working directory when you Run. On Windows, a script on
+another drive is written as an absolute `C:\…` path. A path with a
+space, a `|`, a quote, or that would start with `/` cannot be a stage
+verb; Console explains why and the drag does not start.
+
+![The Palette with My REXX and Python stages expanded, showing the scripts folder path, Change folder, Refresh, and two script rows.](images/my-scripts-palette.png)
+
+*A scripts folder with `upper.py` and `upper.rexx`. Drop a row onto the graph the same way as a built-in.*
+
+**My pipes** is empty until a later release. Drag a built-in name onto
+the graph. On a blank canvas that stage becomes the start of the pipe,
+and Source shows its verb. Drag it near another stage: the nearest
 connection point lights up, and dropping there wires that stream.
 Drop it on a connection to splice the new stage in between. Neighbors
 on that row shift so you do not have to press **Auto layout**. Source
@@ -160,10 +199,16 @@ Studio property sheet. Click a stage on the graph (or in Source) to
 fill it. Long help or many connection points scroll the same way as
 Source.
 
+A script from the My scripts folder shows **From My scripts** under
+the title, then the first comment line from the file when there is
+one. Other Python and REXX path stages still show **My REXX and Python
+stages**.
+
 **Operands** is one line: the text after the verb, exactly as it
 appears in Source. Edit it there and Source is patched in place; the
 graph follows. The catalog **syntax** line and a short **help**
-sentence sit under that field.
+sentence sit under that field. Python and REXX stages keep the line
+**Operands are not checked as you type.**
 
 A checker that rejects the operands underlines them in Properties and
 in Source with the same squiggle. In Source the message is a wrapping

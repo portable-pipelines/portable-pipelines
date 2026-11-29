@@ -96,6 +96,7 @@ pub enum PickerKind {
     Open,
     SaveAs,
     Cwd,
+    ScriptsFolder,
 }
 
 #[derive(Debug, Clone)]
@@ -416,7 +417,7 @@ impl GuiModel {
         target: crate::edit::DropTarget,
         drop_pos: Option<(f32, f32)>,
     ) -> Result<(), String> {
-        let label = crate::edit::palette_verb_label(verb);
+        let label = crate::edit::palette_row_label(verb);
         if self.document.text.trim().is_empty() || self.topology.is_none() {
             self.set_text(label);
             if let Some((x, y)) = drop_pos {
@@ -2193,5 +2194,62 @@ mod tests {
             cons.rect.y,
             loc.rect.y + loc.rect.h
         );
+    }
+
+    #[test]
+    fn placing_script_path_keeps_case() {
+        let mut m = GuiModel::new(std::env::temp_dir());
+        m.place_from_palette("scripts/Upper.py", crate::edit::DropTarget::Canvas, None)
+            .unwrap();
+        assert_eq!(m.document.text, "scripts/Upper.py");
+        assert!(!m.document.text.contains("scripts/upper.py"));
+    }
+
+    #[test]
+    fn splicing_script_keeps_one_line() {
+        let mut m = GuiModel::new(std::env::temp_dir());
+        m.set_text("literal apple | console".into());
+        m.place_from_palette(
+            "scripts/Upper.py",
+            crate::edit::DropTarget::Edge { edge_index: 0 },
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            m.document.text,
+            "literal apple | scripts/Upper.py | console"
+        );
+    }
+
+    #[test]
+    fn placing_script_on_secondary_writes_labels_and_endchar() {
+        let mut m = GuiModel::new(std::env::temp_dir());
+        m.set_text("literal apple | locate /ap/ | console".into());
+        let loc = m
+            .topology
+            .as_ref()
+            .unwrap()
+            .nodes
+            .iter()
+            .position(|n| n.verb == "LOCATE")
+            .unwrap();
+        m.place_from_palette(
+            "scripts/Upper.py",
+            crate::edit::DropTarget::Port {
+                node_index: loc,
+                output: true,
+                stream: 1,
+            },
+            None,
+        )
+        .unwrap();
+        assert!(m.document.text.contains("ENDCHAR"), "{}", m.document.text);
+        assert!(
+            m.document.text.contains("scripts/Upper.py"),
+            "{}",
+            m.document.text
+        );
+        assert!(!m.document.text.to_ascii_lowercase().contains("debugger"));
+        assert!(!m.document.text.to_ascii_lowercase().contains("lane"));
     }
 }

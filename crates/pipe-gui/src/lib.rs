@@ -16,6 +16,7 @@ pub mod mermaid;
 pub mod model;
 pub mod preview;
 pub mod renderer;
+pub mod scripts;
 pub mod serialize;
 pub mod settings;
 pub mod sheet;
@@ -75,6 +76,8 @@ pub struct GuiArgs {
     pub layout: Option<LayoutDirection>,
     /// Screenshot aid: drop these verbs in order onto each previous output.
     pub drop_verbs: Option<Vec<String>>,
+    /// Override the My scripts folder for this session.
+    pub scripts_folder: Option<PathBuf>,
 }
 
 pub fn parse_gui_args(args: &[String]) -> Result<GuiArgs, String> {
@@ -254,6 +257,18 @@ pub fn parse_gui_args(args: &[String]) -> Result<GuiArgs, String> {
                 let v = s.strip_prefix("--renderer=").unwrap();
                 out.renderer = Some(GuiRenderer::parse(v)?);
             }
+            "--scripts-folder" => {
+                i += 1;
+                let p = args.get(i).ok_or("--scripts-folder requires a path")?;
+                out.scripts_folder = Some(PathBuf::from(p));
+            }
+            s if s.starts_with("--scripts-folder=") => {
+                let p = s.strip_prefix("--scripts-folder=").unwrap();
+                if p.is_empty() {
+                    return Err("--scripts-folder requires a path".into());
+                }
+                out.scripts_folder = Some(PathBuf::from(p));
+            }
             "--help" | "-h" => {
                 return Err(usage().into());
             }
@@ -276,10 +291,12 @@ pub fn parse_gui_args(args: &[String]) -> Result<GuiArgs, String> {
 pub fn usage() -> String {
     "pipe-gui [FILE] [--spec TEXT] [--cwd DIR] [--screenshot PNG]\n\
      [--auto-run] [--quit-after-ms N] [--renderer auto|wgpu|glow]\n\
+     [--scripts-folder PATH]\n\
      Native GUI. Does not run a pipeline until you press Run.\n\
      CONSOLE stdin is refused so the window cannot block on a hidden terminal.\n\
      --renderer auto (default) tries Direct3D/Vulkan/Metal (wgpu) then OpenGL (glow).\n\
      PIPE_GUI_RENDERER=auto|wgpu|glow is the same override; --renderer wins.\n\
+     --scripts-folder PATH lists that folder under My REXX and Python stages for this session.\n\
      --auto-run, --auto-step, and --quit-after-ms are for tests: they still abort on Quit.\n\
      --show-unsaved, --show-script, --select-verb NAME, --select-edge N, --edges orthogonal|direct,\n\
      --show-records pane|graph, --hover-verb NAME, --col-widths W,W,…, --edit-to TEXT,\n\
@@ -461,5 +478,24 @@ mod arg_tests {
         assert_eq!(g.renderer, Some(GuiRenderer::Glow));
         let err = parse_gui_args(&["--renderer".into(), "dx12".into()]).unwrap_err();
         assert!(err.contains("auto, wgpu, or glow"), "{err}");
+    }
+
+    #[test]
+    fn scripts_folder_flag_and_equals() {
+        let g = parse_gui_args(&["--scripts-folder".into(), "/tmp/my-scripts".into()]).unwrap();
+        assert_eq!(
+            g.scripts_folder.as_deref(),
+            Some(std::path::Path::new("/tmp/my-scripts"))
+        );
+        let g = parse_gui_args(&["--scripts-folder=/tmp/other".into()]).unwrap();
+        assert_eq!(
+            g.scripts_folder.as_deref(),
+            Some(std::path::Path::new("/tmp/other"))
+        );
+        let err = parse_gui_args(&["--scripts-folder".into()]).unwrap_err();
+        assert!(err.contains("--scripts-folder requires a path"), "{err}");
+        let u = usage();
+        assert!(u.contains("--scripts-folder PATH"), "{u}");
+        assert!(!u.to_lowercase().contains("debugger"), "{u}");
     }
 }

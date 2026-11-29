@@ -252,10 +252,22 @@ a pipe. Drag it near another stage to light up a connection point and
 wire them. Drop it on a connection to splice it in between; neighbors
 on that row shift to make room. Drag from one connection point to
 another to wire a secondary stream. Source writes a one-line pipe, or
-labels and `(ENDCHAR ?)` when a secondary stream is used. My REXX and
-Python stages and my pipes are empty headings until later releases.
+labels and `(ENDCHAR ?)` when a secondary stream is used.
+
+**My REXX and Python stages** lists the `.rexx`, `.rex`, and `.py`
+files in your scripts folder. The default folder is
+`C:\Users\<user>\pipes` on Windows and `~/pipes` on macOS and Linux.
+**Change folder** picks a different folder and remembers it.
+`--scripts-folder` sets the folder for this session only. Drop a row
+onto the graph and Source gets a path to that file, written relative
+to the **working directory** with `/` separators, so a saved `.pipe`
+can run on another system. `pipe` resolves that path from the working
+directory when you Run. A path with a space, a `|`, or a quote cannot
+be a stage verb. **My pipes** is empty until a later release.
 Positions stay for the session; **Auto layout** on Open or on the
 button.
+
+![The Palette with My REXX and Python stages expanded, listing scripts from the My scripts folder.](gui/images/my-scripts-palette.png)
 
 **Source** (left). The specification is authoritative. The graph is
 drawn from it. Selecting a stage highlights that stage's text in

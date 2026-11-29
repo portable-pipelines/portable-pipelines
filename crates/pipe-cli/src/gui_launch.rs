@@ -61,7 +61,8 @@ pub fn gui_child_args(rest: &[String]) -> Vec<String> {
     vec!["--spec".into(), joined]
 }
 
-/// Pull `--renderer` out of leftover argv so it is not joined into `--spec`.
+/// Pull `--renderer` and `--scripts-folder` out of leftover argv so they are
+/// not joined into `--spec`.
 pub fn peel_gui_passthrough(rest: &[String]) -> (Vec<String>, Vec<String>) {
     let mut passthrough = Vec::new();
     let mut leftover = Vec::new();
@@ -75,6 +76,21 @@ pub fn peel_gui_passthrough(rest: &[String]) -> (Vec<String>, Vec<String>) {
             continue;
         }
         if a == "--renderer" {
+            passthrough.push(a.clone());
+            i += 1;
+            if let Some(v) = rest.get(i) {
+                passthrough.push(v.clone());
+                i += 1;
+            }
+            continue;
+        }
+        if let Some(v) = a.strip_prefix("--scripts-folder=") {
+            passthrough.push("--scripts-folder".into());
+            passthrough.push(v.to_string());
+            i += 1;
+            continue;
+        }
+        if a == "--scripts-folder" {
             passthrough.push(a.clone());
             i += 1;
             if let Some(v) = rest.get(i) {
@@ -110,6 +126,7 @@ pub fn gui_help_message(gui: &Path) -> String {
            pipe --gui\n\
            pipe --gui FILE\n\
            pipe --gui --renderer auto|wgpu|glow\n\
+           pipe --gui --scripts-folder PATH\n\
          \n\
          `pipe --gui` looks for `pipe-gui` in the same folder as `pipe`. It does not search PATH.\n",
         gui.display()
@@ -248,5 +265,41 @@ mod tests {
         let mut child = gui_child_args(&leftover);
         child.extend(flags);
         assert_eq!(child, vec!["docs/a.pipe", "--renderer", "glow"]);
+    }
+
+    #[test]
+    fn scripts_folder_is_not_joined_into_spec() {
+        let rest = vec![
+            "--scripts-folder".into(),
+            "/tmp/my-scripts".into(),
+            "literal hello| hole".into(),
+        ];
+        let (flags, leftover) = peel_gui_passthrough(&rest);
+        assert_eq!(flags, vec!["--scripts-folder", "/tmp/my-scripts"]);
+        assert_eq!(leftover, vec!["literal hello| hole"]);
+        let mut child = gui_child_args(&leftover);
+        child.extend(flags);
+        assert_eq!(
+            child,
+            vec![
+                "--spec",
+                "literal hello| hole",
+                "--scripts-folder",
+                "/tmp/my-scripts"
+            ]
+        );
+    }
+
+    #[test]
+    fn scripts_folder_equals_and_file() {
+        let rest = vec!["docs/a.pipe".into(), "--scripts-folder=/tmp/other".into()];
+        let (flags, leftover) = peel_gui_passthrough(&rest);
+        assert_eq!(flags, vec!["--scripts-folder", "/tmp/other"]);
+        assert_eq!(leftover, vec!["docs/a.pipe"]);
+        let mut child = gui_child_args(&leftover);
+        child.extend(flags);
+        assert_eq!(child, vec!["docs/a.pipe", "--scripts-folder", "/tmp/other"]);
+        let msg = gui_help_message(Path::new("pipe-gui"));
+        assert!(msg.contains("--scripts-folder PATH"), "{msg}");
     }
 }

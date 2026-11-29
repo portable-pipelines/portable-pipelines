@@ -226,6 +226,7 @@ on that row.
 | **Source** | The specification text. A long pipe wraps and scrolls. |
 | **authoritative** | The graph is a view of Source. |
 | **Palette** | Catalog stages in six groups. Drag onto the graph to build a pipe. |
+| **My scripts folder** | Folder of `.rexx`, `.rex`, and `.py` files listed under **My REXX and Python stages**. Default is `C:\Users\<user>\pipes` on Windows and `~/pipes` on macOS and Linux. **Change folder** remembers it in `gui.json`. `--scripts-folder` overrides for this session. |
 | **Properties** | Docked pane for the selected stage: operands, syntax, help, connection-point words. |
 | **Operands** | The text after the verb, as written in Source. After records have flowed, a missing `$field` is squiggled here. |
 | **Connection points** | Numbered inputs and outputs on a stage, including unused catalog streams. |
@@ -277,9 +278,13 @@ on that row.
 | **Unsaved changes** | Quit / close with unsaved Source text. |
 | **Save the Source text before closing?** | The question. |
 | **Save** / **Discard** / **Cancel** | The answers. Discard closes without writing. |
-| **Open pipeline** / **Save as** / **Working directory** | Picker titles. |
+| **Open pipeline** / **Save as** / **Working directory** / **My scripts folder** | Picker titles. |
 | **Parent** | Up one folder. |
-| **Use this folder** | Confirm a working-directory pick. |
+| **Use this folder** | Confirm a working-directory or My scripts folder pick. |
+| **Change folder** | Palette: pick a different My scripts folder. |
+| **Refresh** | Palette: read the My scripts folder again. |
+| **Create folder** | Palette: create the My scripts folder if it does not exist yet. |
+| **From My scripts** | Properties: this stage is a file in the My scripts folder. |
 | **Name** | File name field in Save as. |
 | **Pipeline** | File filter: `.pipe`, `.txt`. |
 

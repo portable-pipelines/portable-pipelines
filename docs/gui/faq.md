@@ -109,7 +109,25 @@ In `gui.json` in the per-user config directory:
 
 A missing or unreadable file uses the defaults (Layout Horizontal,
 **Show records** In Records pane, Open starts in the working
-directory). Changing a control writes the file; Restart does not.
+directory, My scripts folder is `C:\Users\<user>\pipes` on Windows and
+`~/pipes` on macOS and Linux). Changing a control writes the file;
+Restart does not. The default scripts folder is not stored until you
+press **Change folder**.
+
+### Why does Source show a path for my script?
+
+`pipe` names a REXX or Python stage by the file path. When you drop a
+row from **My REXX and Python stages**, Source gets that path, written
+relative to the working directory with `/` separators so a saved
+`.pipe` can run on another system. Run resolves it from the working
+directory, the same way as a path you typed.
+
+### My script's folder has a space in its name.
+
+A stage verb cannot contain a space, a `|`, or a quote, and it cannot
+start with `/`. Choose a folder without spaces, or move the file, then
+press **Change folder** or **Refresh**. Console explains why a drag
+did not start.
 
 ### LOOKUP succeeded, then tuck.py failed. Where do I look?
 
