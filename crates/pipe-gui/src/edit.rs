@@ -1,7 +1,10 @@
 //! Place, splice, wire, and delete stages. The graph edit writes Source,
 //! including labels and ENDCHAR when secondary streams are used.
 
-use pipe_stages::{catalog_lookup, NodeKind, PipelineTopology, StageCatalogEntry, StageRegistry};
+use pipe_stages::{
+    catalog_lookup, is_language_stage_verb, NodeKind, PipelineTopology, StageCatalogEntry,
+    StageRegistry,
+};
 
 use crate::graph::{
     route_all, GraphView, LayoutDirection, PlacedPort, GAP_X, GAP_Y, NODE_H, NODE_W,
@@ -80,6 +83,16 @@ pub fn palette_verb_label(name: &str) -> String {
     name.to_ascii_lowercase()
 }
 
+/// Label written into Source for a palette drop. Built-ins are lowercased;
+/// a REXX or Python path keeps its spelling.
+pub fn palette_row_label(verb: &str) -> String {
+    if is_language_stage_verb(verb) {
+        verb.to_string()
+    } else {
+        palette_verb_label(verb)
+    }
+}
+
 pub fn column_pitch() -> f32 {
     NODE_W + GAP_X
 }
@@ -124,9 +137,14 @@ fn graph_index(topo: &PipelineTopology, topo_idx: usize) -> Option<usize> {
 }
 
 fn add_stage(g: &mut GraphSpec, verb: &str) -> usize {
+    let (stored, running) = if is_language_stage_verb(verb) {
+        (verb.to_string(), verb.to_string())
+    } else {
+        (verb.to_ascii_uppercase(), palette_verb_label(verb))
+    };
     g.stages.push(GraphStage {
-        verb: verb.to_ascii_uppercase(),
-        running: palette_verb_label(verb),
+        verb: stored,
+        running,
         label: None,
         kind: NodeKind::Stage,
     });
@@ -316,14 +334,14 @@ fn place_on_spec(
                 if !accepts_after(verb) {
                     return Err(format!(
                         "{} does not take an input, so it cannot follow another stage",
-                        palette_verb_label(verb)
+                        palette_row_label(verb)
                     ));
                 }
                 if let Some(ei) = port_taken_out(g, gi, *stream) {
                     if !accepts_splice(verb) {
                         return Err(format!(
                             "{} cannot sit between two stages (it needs an input and an output)",
-                            palette_verb_label(verb)
+                            palette_row_label(verb)
                         ));
                     }
                     let new = add_stage(g, verb);
@@ -336,14 +354,14 @@ fn place_on_spec(
                 if !accepts_before(verb) {
                     return Err(format!(
                         "{} does not send an output, so it cannot precede another stage",
-                        palette_verb_label(verb)
+                        palette_row_label(verb)
                     ));
                 }
                 if let Some(ei) = port_taken_in(g, gi, *stream) {
                     if !accepts_splice(verb) {
                         return Err(format!(
                             "{} cannot sit between two stages (it needs an input and an output)",
-                            palette_verb_label(verb)
+                            palette_row_label(verb)
                         ));
                     }
                     let new = add_stage(g, verb);
@@ -359,7 +377,7 @@ fn place_on_spec(
             if !accepts_splice(verb) {
                 return Err(format!(
                     "{} cannot sit between two stages (it needs an input and an output)",
-                    palette_verb_label(verb)
+                    palette_row_label(verb)
                 ));
             }
             let view_edge = topo

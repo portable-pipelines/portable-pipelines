@@ -91,6 +91,7 @@ pub const ON_GRAPH_RECORDS_HEIGHT: f32 = 40.0;
 
 pub const LAYOUT_KEY: &str = "layout";
 pub const LAST_FOLDER_KEY: &str = "last_folder";
+pub const SCRIPTS_FOLDER_KEY: &str = "scripts_folder";
 
 /// Display settings remembered between launches. Unknown JSON keys stay
 /// on disk when any field is saved.
@@ -99,6 +100,7 @@ pub struct GuiPrefs {
     pub show_records: ShowRecords,
     pub layout: LayoutDirection,
     pub last_folder: Option<PathBuf>,
+    pub scripts_folder: Option<PathBuf>,
 }
 
 impl GuiPrefs {
@@ -178,6 +180,50 @@ pub fn load_last_folder() -> Option<PathBuf> {
     load_last_folder_from_path(&config_path())
 }
 
+pub fn load_scripts_folder_from_path(path: &Path) -> Option<PathBuf> {
+    load_prefs_from_path(path).scripts_folder
+}
+
+pub fn load_scripts_folder() -> Option<PathBuf> {
+    load_scripts_folder_from_path(&config_path())
+}
+
+/// Default My scripts folder: `%USERPROFILE%\pipes` on Windows, `$HOME/pipes`
+/// on macOS and Linux. Not written to `gui.json` until the user picks a folder.
+pub fn default_scripts_folder() -> PathBuf {
+    #[cfg(windows)]
+    {
+        if let Some(profile) = std::env::var_os("USERPROFILE") {
+            return PathBuf::from(profile).join("pipes");
+        }
+    }
+    if let Some(home) = std::env::var_os("HOME") {
+        return PathBuf::from(home).join("pipes");
+    }
+    PathBuf::from("pipes")
+}
+
+/// `--scripts-folder` for this session, else the saved setting, else the default.
+pub fn resolve_scripts_folder(cli: Option<&Path>, prefs: &GuiPrefs) -> PathBuf {
+    if let Some(p) = cli {
+        return p.to_path_buf();
+    }
+    if let Some(p) = &prefs.scripts_folder {
+        return p.clone();
+    }
+    default_scripts_folder()
+}
+
+pub fn save_scripts_folder_to_path(path: &Path, dir: &Path) -> Result<(), String> {
+    let mut v = read_config_object(path);
+    v[SCRIPTS_FOLDER_KEY] = serde_json::Value::String(dir.to_string_lossy().into_owned());
+    write_config_object(path, &v)
+}
+
+pub fn save_scripts_folder(dir: &Path) -> Result<(), String> {
+    save_scripts_folder_to_path(&config_path(), dir)
+}
+
 pub fn load_prefs_from_path(path: &Path) -> GuiPrefs {
     let Ok(text) = std::fs::read_to_string(path) else {
         return GuiPrefs::default();
@@ -210,10 +256,17 @@ fn prefs_from_value(v: &serde_json::Value) -> GuiPrefs {
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(PathBuf::from);
+    let scripts_folder = v
+        .get(SCRIPTS_FOLDER_KEY)
+        .and_then(|x| x.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from);
     GuiPrefs {
         show_records,
         layout,
         last_folder,
+        scripts_folder,
     }
 }
 
@@ -222,6 +275,9 @@ fn write_prefs_fields(v: &mut serde_json::Value, prefs: &GuiPrefs) {
     v[LAYOUT_KEY] = serde_json::Value::String(prefs.layout.as_str().into());
     if let Some(dir) = &prefs.last_folder {
         v[LAST_FOLDER_KEY] = serde_json::Value::String(dir.to_string_lossy().into_owned());
+    }
+    if let Some(dir) = &prefs.scripts_folder {
+        v[SCRIPTS_FOLDER_KEY] = serde_json::Value::String(dir.to_string_lossy().into_owned());
     }
 }
 
@@ -540,6 +596,7 @@ mod tests {
         assert_eq!(load_prefs_from_path(&path), GuiPrefs::default());
         assert_eq!(load_layout_from_path(&path), LayoutDirection::Horizontal);
         assert_eq!(load_last_folder_from_path(&path), None);
+        assert_eq!(load_scripts_folder_from_path(&path), None);
         assert_eq!(load_from_path(&path), ShowRecords::Pane);
     }
 
@@ -559,6 +616,7 @@ mod tests {
         assert_eq!(prefs.show_records, ShowRecords::Pane);
         assert_eq!(prefs.layout, LayoutDirection::Horizontal);
         assert_eq!(prefs.last_folder, None);
+        assert_eq!(prefs.scripts_folder, None);
         let _ = fs::remove_file(&path);
     }
 
@@ -567,10 +625,12 @@ mod tests {
         let path = temp_path("prefs");
         let _ = fs::remove_file(&path);
         let folder = std::env::temp_dir().join("pipe-gui-last-folder");
+        let scripts = std::env::temp_dir().join("pipe-gui-scripts-folder");
         let prefs = GuiPrefs {
             show_records: ShowRecords::Graph,
             layout: LayoutDirection::Vertical,
             last_folder: Some(folder.clone()),
+            scripts_folder: Some(scripts.clone()),
         };
         save_prefs_to_path(&path, &prefs).unwrap();
         assert_eq!(load_prefs_from_path(&path), prefs);
@@ -578,6 +638,7 @@ mod tests {
         assert!(text.contains("\"show_records\": \"graph\""), "{text}");
         assert!(text.contains("\"layout\": \"vertical\""), "{text}");
         assert!(text.contains("last_folder"), "{text}");
+        assert!(text.contains("scripts_folder"), "{text}");
         let _ = fs::remove_file(&path);
     }
 
@@ -589,6 +650,7 @@ mod tests {
         assert_eq!(prefs.show_records, ShowRecords::Graph);
         assert_eq!(prefs.layout, LayoutDirection::Horizontal);
         assert_eq!(prefs.last_folder, None);
+        assert_eq!(prefs.scripts_folder, None);
         save_layout_to_path(&path, LayoutDirection::Vertical).unwrap();
         let prefs = load_prefs_from_path(&path);
         assert_eq!(prefs.show_records, ShowRecords::Graph);
@@ -646,6 +708,7 @@ mod tests {
                 show_records: ShowRecords::Graph,
                 layout: LayoutDirection::Vertical,
                 last_folder: None,
+                scripts_folder: None,
             },
         )
         .unwrap();
@@ -654,5 +717,109 @@ mod tests {
             Some(PathBuf::from("/kept"))
         );
         let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn scripts_folder_roundtrips_and_keeps_unknown_keys() {
+        let path = temp_path("scripts-folder");
+        fs::write(&path, "{\n  \"theme\": \"dark\"\n}\n").unwrap();
+        let folder = std::env::temp_dir().join("pipe-gui-my-scripts");
+        save_scripts_folder_to_path(&path, &folder).unwrap();
+        let loaded = load_prefs_from_path(&path);
+        assert_eq!(loaded.scripts_folder.as_deref(), Some(folder.as_path()));
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains("\"theme\": \"dark\""), "{text}");
+        assert!(text.contains("scripts_folder"), "{text}");
+        save_prefs_to_path(
+            &path,
+            &GuiPrefs {
+                show_records: ShowRecords::Graph,
+                layout: LayoutDirection::Horizontal,
+                last_folder: None,
+                scripts_folder: None,
+            },
+        )
+        .unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains("\"theme\": \"dark\""), "{text}");
+        assert_eq!(
+            load_scripts_folder_from_path(&path),
+            Some(folder),
+            "unset scripts_folder must not clear a stored one"
+        );
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn default_scripts_folder_is_home_pipes() {
+        let _g = env_lock();
+        let home = unique_home("home");
+        let restore = set_home(&home);
+        assert_eq!(default_scripts_folder(), home.join("pipes"));
+        restore();
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn scripts_folder_cli_beats_saved_beats_default() {
+        let _g = env_lock();
+        let home = unique_home("home-prec");
+        let restore = set_home(&home);
+        let saved = PathBuf::from("/saved/scripts");
+        let cli = PathBuf::from("/cli/scripts");
+        let prefs = GuiPrefs {
+            scripts_folder: Some(saved.clone()),
+            ..GuiPrefs::default()
+        };
+        assert_eq!(
+            resolve_scripts_folder(Some(&cli), &prefs),
+            cli,
+            "--scripts-folder wins"
+        );
+        assert_eq!(
+            resolve_scripts_folder(None, &prefs),
+            saved,
+            "saved setting beats the default"
+        );
+        assert_eq!(
+            resolve_scripts_folder(None, &GuiPrefs::default()),
+            home.join("pipes"),
+            "no setting uses <home>/pipes"
+        );
+        restore();
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    fn env_lock() -> std::sync::MutexGuard<'static, ()> {
+        static M: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        M.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn unique_home(tag: &str) -> PathBuf {
+        let n = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let p = std::env::temp_dir().join(format!(
+            "pipe-gui-home-{}-{}-{}",
+            tag,
+            std::process::id(),
+            n
+        ));
+        fs::create_dir_all(&p).unwrap();
+        p
+    }
+
+    fn set_home(home: &Path) -> impl FnOnce() {
+        #[cfg(windows)]
+        let key = "USERPROFILE";
+        #[cfg(not(windows))]
+        let key = "HOME";
+        let old = std::env::var_os(key);
+        std::env::set_var(key, home);
+        move || match old {
+            Some(v) => std::env::set_var(key, v),
+            None => std::env::remove_var(key),
+        }
     }
 }

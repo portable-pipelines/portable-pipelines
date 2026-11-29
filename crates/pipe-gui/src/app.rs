@@ -8,7 +8,7 @@ use eframe::egui::{
     RichText, Sense, Stroke, TextEdit, Ui, Vec2,
 };
 use pipe_core::SessionStatus;
-use pipe_stages::{catalog_lookup, is_language_stage_verb, NodeKind, StageRegistry};
+use pipe_stages::{catalog_lookup, is_language_stage_verb, NodeKind, PaletteGroup, StageRegistry};
 
 use crate::edit::{self, DragTargetKind, DropTarget, WireEnd};
 use crate::files::{browse_start_dir, ensure_pipe_extension, list_dir, native_open, native_save};
@@ -29,6 +29,7 @@ use crate::preview::{
     StageBadges,
 };
 use crate::report_error;
+use crate::scripts::{self, ScriptEntry};
 use crate::settings::{RecordsChrome, ShowRecords, ON_GRAPH_RECORDS_HEIGHT};
 use crate::symbols::{paint_mark, show_legend, RecordMark};
 use crate::theme;
@@ -88,6 +89,10 @@ pub struct GuiApp {
     delete_applied: bool,
     drop_verbs: Option<Vec<String>>,
     drop_verbs_done: bool,
+    scripts_folder: PathBuf,
+    scripts: Vec<ScriptEntry>,
+    scripts_last_scan: Instant,
+    screenshot_expand_scripts: bool,
 }
 
 /// Short delay before the graph peek appears, so crossing the canvas is quiet.
@@ -239,6 +244,7 @@ pub struct LaunchCfg {
     pub place_on: Option<String>,
     pub layout: Option<LayoutDirection>,
     pub drop_verbs: Option<Vec<String>>,
+    pub scripts_folder: Option<PathBuf>,
 }
 
 impl GuiApp {
@@ -316,6 +322,15 @@ impl GuiApp {
                 model.open_script_source(&v);
             }
         }
+        let prefs = crate::settings::GuiPrefs::load();
+        let scripts_folder =
+            crate::settings::resolve_scripts_folder(cfg.scripts_folder.as_deref(), &prefs);
+        let scripts = if scripts_folder.is_dir() {
+            scripts::scan_folder(&scripts_folder)
+        } else {
+            Vec::new()
+        };
+        let screenshot_expand_scripts = cfg.screenshot.is_some();
         let app = Self {
             model,
             worker: SessionWorker::start(),
@@ -375,6 +390,10 @@ impl GuiApp {
             delete_applied: false,
             drop_verbs: cfg.drop_verbs,
             drop_verbs_done: false,
+            scripts_folder,
+            scripts,
+            scripts_last_scan: Instant::now(),
+            screenshot_expand_scripts,
         };
         if let Some(ws) = &cfg.col_widths {
             crate::sheet::seed_session_widths(ws);
@@ -526,6 +545,13 @@ impl GuiApp {
 impl eframe::App for GuiApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         theme::apply(ctx);
+        if ctx.input(|i| {
+            i.events
+                .iter()
+                .any(|e| matches!(e, egui::Event::WindowFocused(true)))
+        }) {
+            self.maybe_rescan_scripts_on_focus();
+        }
         if !self.edit_to_applied {
             if let Some(text) = self.edit_to.take() {
                 self.model.set_text(text);
@@ -1128,9 +1154,15 @@ impl GuiApp {
             theme::apply_compact_scroll(ui);
             ui.set_min_width(ui.available_width());
             for (group, rows) in edit::grouped_palette() {
+                let screenshot_open =
+                    self.screenshot_expand_scripts && group == PaletteGroup::MyRexxAndPython;
                 egui::CollapsingHeader::new(group.label())
-                    .default_open(edit::palette_starts_open(group))
+                    .default_open(screenshot_open || edit::palette_starts_open(group))
                     .show(ui, |ui| {
+                        if group == PaletteGroup::MyRexxAndPython {
+                            self.my_scripts_palette(ui);
+                            return;
+                        }
                         if rows.is_empty() {
                             ui.label(RichText::new("None yet.").small().color(theme::MUTED));
                             return;
@@ -1156,6 +1188,99 @@ impl GuiApp {
                     });
             }
         });
+    }
+
+    fn my_scripts_palette(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(self.scripts_folder.display().to_string())
+                    .small()
+                    .monospace()
+                    .color(theme::MUTED),
+            );
+            if ui.small_button("Change folder").clicked() {
+                self.open_picker(PickerKind::ScriptsFolder);
+            }
+            if ui.small_button("Refresh").clicked() {
+                self.rescan_scripts();
+            }
+        });
+        if !self.scripts_folder.exists() {
+            ui.label(
+                RichText::new("This folder does not exist yet.")
+                    .small()
+                    .color(theme::MUTED),
+            );
+            if ui.button("Create folder").clicked() {
+                match std::fs::create_dir_all(&self.scripts_folder) {
+                    Ok(()) => self.rescan_scripts(),
+                    Err(e) => self.model.push_log(format!(
+                        "could not create {}: {e}",
+                        self.scripts_folder.display()
+                    )),
+                }
+            }
+            return;
+        }
+        if self.scripts.is_empty() {
+            ui.label(
+                RichText::new("No .rexx, .rex or .py files in this folder.")
+                    .small()
+                    .color(theme::MUTED),
+            );
+            return;
+        }
+        let rows = self.scripts.clone();
+        for e in rows {
+            let hover = match &e.summary {
+                Some(s) => format!("{s}\n{}", e.path.display()),
+                None => e.path.display().to_string(),
+            };
+            let resp = ui
+                .add(
+                    egui::Button::new(RichText::new(&e.file_name).monospace())
+                        .fill(theme::PANEL_ALT)
+                        .min_size(Vec2::new(ui.available_width(), 22.0))
+                        .sense(Sense::click_and_drag()),
+                )
+                .on_hover_text(hover);
+            if resp.drag_started() {
+                if let Some(verb) = self.script_verb_or_log(&e.path) {
+                    self.palette_drag = Some(verb);
+                }
+            }
+            if resp.clicked() && !resp.dragged() {
+                if let Some(verb) = self.script_verb_or_log(&e.path) {
+                    self.drop_palette_verb(&verb, DropTarget::Canvas, None);
+                }
+            }
+        }
+    }
+
+    fn rescan_scripts(&mut self) {
+        self.scripts = if self.scripts_folder.is_dir() {
+            scripts::scan_folder(&self.scripts_folder)
+        } else {
+            Vec::new()
+        };
+        self.scripts_last_scan = Instant::now();
+    }
+
+    fn maybe_rescan_scripts_on_focus(&mut self) {
+        if self.scripts_last_scan.elapsed() < Duration::from_secs(2) {
+            return;
+        }
+        self.rescan_scripts();
+    }
+
+    fn script_verb_or_log(&mut self, path: &Path) -> Option<String> {
+        match scripts::source_verb(&self.model.cwd, path) {
+            Ok(verb) => Some(verb),
+            Err(e) => {
+                self.model.push_log(e);
+                None
+            }
+        }
     }
 
     fn drop_palette_verb(&mut self, verb: &str, target: DropTarget, pos: Option<(f32, f32)>) {
@@ -1361,7 +1486,7 @@ impl GuiApp {
         painter.text(
             r.center(),
             Align2::CENTER_CENTER,
-            edit::palette_verb_label(verb),
+            edit::palette_row_label(verb),
             FontId::proportional(13.0 * self.cam.zoom.clamp(0.75, 1.25)),
             theme::SELECT,
         );
@@ -1568,7 +1693,13 @@ impl GuiApp {
             theme::apply_compact_scroll(ui);
             ui.set_min_width(ui.available_width());
             ui.label(RichText::new(&title).strong().size(16.0));
-            if let Some(e) = catalog {
+            let mine = scripts::matching_script(&verb, &self.model.cwd, &self.scripts);
+            if let Some(mine) = mine {
+                ui.label(RichText::new("From My scripts").color(theme::MUTED).small());
+                if let Some(summary) = &mine.summary {
+                    ui.label(RichText::new(summary).small());
+                }
+            } else if let Some(e) = catalog {
                 ui.label(RichText::new(e.group.label()).color(theme::MUTED).small());
             } else if script {
                 ui.label(
@@ -2964,11 +3095,23 @@ impl GuiApp {
                     return;
                 }
             }
-            PickerKind::Cwd => {}
+            PickerKind::Cwd | PickerKind::ScriptsFolder => {}
         }
         self.model.picker.open = true;
         self.model.picker.kind = kind;
-        self.model.picker.dir = start;
+        self.model.picker.dir = if kind == PickerKind::ScriptsFolder {
+            if self.scripts_folder.is_dir() {
+                self.scripts_folder.clone()
+            } else {
+                self.scripts_folder
+                    .parent()
+                    .filter(|p| p.is_dir())
+                    .map(|p| p.to_path_buf())
+                    .unwrap_or(start)
+            }
+        } else {
+            start
+        };
         self.model.picker.name.clear();
     }
 
@@ -3007,6 +3150,7 @@ impl GuiApp {
                 PickerKind::Open => "Open pipeline",
                 PickerKind::SaveAs => "Save as",
                 PickerKind::Cwd => "Working directory",
+                PickerKind::ScriptsFolder => "My scripts folder",
             };
             ui.label(RichText::new(title).strong().size(16.0));
             ui.monospace(self.model.picker.dir.display().to_string());
@@ -3054,10 +3198,12 @@ impl GuiApp {
                     }
                 });
             }
-            if self.model.picker.kind == PickerKind::Cwd {
-                if ui.button("Use this folder").clicked() {
-                    chosen = Some(self.model.picker.dir.clone());
-                }
+            if matches!(
+                self.model.picker.kind,
+                PickerKind::Cwd | PickerKind::ScriptsFolder
+            ) && ui.button("Use this folder").clicked()
+            {
+                chosen = Some(self.model.picker.dir.clone());
             }
         });
         if go_parent {
@@ -3091,6 +3237,11 @@ impl GuiApp {
                     self.model.push_log(
                         "Working directory applies on the next Run. It is process-wide while a session is live; the editor uses absolute paths.",
                     );
+                }
+                PickerKind::ScriptsFolder => {
+                    self.scripts_folder = p.clone();
+                    let _ = crate::settings::save_scripts_folder(&p);
+                    self.rescan_scripts();
                 }
             }
             close = true;

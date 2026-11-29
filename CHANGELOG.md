@@ -5,6 +5,19 @@ workspace version in `Cargo.toml`.
 
 ## [Unreleased]
 
+The GUI lists your own REXX and Python stages under **My REXX and
+Python stages**. How `pipe` parses and runs a specification is
+unchanged.
+
+Added:
+
+- **My REXX and Python stages** in the Palette lists `.rexx`, `.rex`,
+  and `.py` files from a scripts folder (default `%USERPROFILE%/pipes`
+  on Windows, `~/pipes` on macOS and Linux). **Change folder**
+  remembers the path in `gui.json`. `--scripts-folder` sets it for this
+  session. Drop a row onto the graph and Source gets a path relative to
+  the working directory. **My pipes** stays empty.
+
 ## [0.3.4] - 2026-11-25
 
 With Show records set to On the graph, the records popup sizes to its
