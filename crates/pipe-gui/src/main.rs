@@ -57,6 +57,7 @@ fn main() {
         layout: parsed.layout,
         drop_verbs: parsed.drop_verbs,
         scripts_folder: parsed.scripts_folder,
+        dock_preset: parsed.dock_preset,
     };
 
     if let Err(e) = run_gui(cfg, choice) {

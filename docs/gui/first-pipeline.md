@@ -207,8 +207,8 @@ the full clause `locate /ap/`, a finished mark, `Read 3, wrote 2,
 discarded 1`, and *Click to see records below.* The peek has no grid
 and closes when the pointer leaves.
 
-Hide Records with **Hide** if you want the graph taller; **Show**
-brings it back.
+Hide Records with **Hide** if you want the graph taller; **View** and
+a check next to **Records** brings it back.
 
 If a stage has sent thousands of records, the sheet keeps the last
 1000 and the heading says so: **Sent (showing last 1000 of 2500)**.

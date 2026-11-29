@@ -98,7 +98,7 @@ scroll and select. The Records pane then shows a short hint instead of
 grids. Switch back to **In Records pane** to see them below again. The
 setting is remembered; Restart does not reset it.
 
-### Where does the GUI remember Layout, Show records, and the last folder?
+### Where does the GUI remember Layout, Show records, the last folder, and the pane arrangement?
 
 In `gui.json` in the per-user config directory:
 
@@ -110,9 +110,21 @@ In `gui.json` in the per-user config directory:
 A missing or unreadable file uses the defaults (Layout Horizontal,
 **Show records** In Records pane, Open starts in the working
 directory, My scripts folder is `C:\Users\<user>\pipes` on Windows and
-`~/pipes` on macOS and Linux). Changing a control writes the file;
-Restart does not. The default scripts folder is not stored until you
-press **Change folder**.
+`~/pipes` on macOS and Linux, panes in the usual arrangement). Changing
+a control or moving a pane writes the file; Restart does not. A
+corrupt or old pane layout falls back to the default arrangement.
+Extra keys are kept when the file is saved. The default scripts folder
+is not stored until you press **Change folder**.
+
+### How do I move, float, or hide a pane?
+
+Drag the pane’s tab to another edge, onto another tab to make a tab
+group, or off the window to float it. Drag the splitters to resize.
+Right-click a tab and choose **Unpin (auto-hide)** to collapse it to
+an edge strip; click or hover the label to slide it out, then **Pin**.
+Close a pane with its tab close button or uncheck it under **View**.
+The graph cannot be closed. **View → Reset layout** restores the
+default arrangement. The title row and the Marks legend stay fixed.
 
 ### Why does Source show a path for my script?
 

@@ -10,6 +10,7 @@ use eframe::egui::{
 use pipe_core::SessionStatus;
 use pipe_stages::{catalog_lookup, is_language_stage_verb, NodeKind, PaletteGroup, StageRegistry};
 
+use crate::dock::{self, DockPreset, LayoutAction, PaneKind, WorkspaceLayout, AUTO_HIDE_STRIP};
 use crate::edit::{self, DragTargetKind, DropTarget, WireEnd};
 use crate::files::{browse_start_dir, ensure_pipe_extension, list_dir, native_open, native_save};
 use crate::graph::{
@@ -30,10 +31,12 @@ use crate::preview::{
 };
 use crate::report_error;
 use crate::scripts::{self, ScriptEntry};
-use crate::settings::{RecordsChrome, ShowRecords, ON_GRAPH_RECORDS_HEIGHT};
+use crate::settings::ShowRecords;
 use crate::symbols::{paint_mark, show_legend, RecordMark};
 use crate::theme;
 use crate::worker::{SessionWorker, WorkerCmd, WorkerEvent, SHUTDOWN_JOIN};
+use egui_dock::widgets::tab_viewer::OnCloseResponse;
+use egui_dock::{DockArea, DockState, TabStyle, TabViewer};
 
 pub struct GuiApp {
     pub model: GuiModel,
@@ -93,6 +96,8 @@ pub struct GuiApp {
     scripts: Vec<ScriptEntry>,
     scripts_last_scan: Instant,
     screenshot_expand_scripts: bool,
+    workspace: WorkspaceLayout,
+    auto_hide_until: Option<Instant>,
 }
 
 /// Short delay before the graph peek appears, so crossing the canvas is quiet.
@@ -245,6 +250,7 @@ pub struct LaunchCfg {
     pub layout: Option<LayoutDirection>,
     pub drop_verbs: Option<Vec<String>>,
     pub scripts_folder: Option<PathBuf>,
+    pub dock_preset: DockPreset,
 }
 
 impl GuiApp {
@@ -330,7 +336,14 @@ impl GuiApp {
         } else {
             Vec::new()
         };
-        let screenshot_expand_scripts = cfg.screenshot.is_some();
+        let screenshot_expand_scripts = cfg.screenshot.is_some() && cfg.scripts_folder.is_some();
+        let mut workspace = match cfg.dock_preset {
+            DockPreset::Rearranged => WorkspaceLayout::rearranged(),
+            DockPreset::SavedOrDefault => {
+                WorkspaceLayout::from_prefs_value(prefs.pane_layout.as_ref())
+            }
+        };
+        workspace.mark_clean();
         let app = Self {
             model,
             worker: SessionWorker::start(),
@@ -394,6 +407,8 @@ impl GuiApp {
             scripts,
             scripts_last_scan: Instant::now(),
             screenshot_expand_scripts,
+            workspace,
+            auto_hide_until: None,
         };
         if let Some(ws) = &cfg.col_widths {
             crate::sheet::seed_session_widths(ws);
@@ -407,6 +422,7 @@ impl GuiApp {
         }
         self.shutting_down = true;
         self.shutdown_at = Some(Instant::now());
+        self.persist_layout();
         self.worker.request_stop();
         self.worker.send(WorkerCmd::Shutdown);
         self.model.push_log(
@@ -692,127 +708,35 @@ impl eframe::App for GuiApp {
                 show_legend(ui, &mut self.model.legend_expanded);
             });
 
-        egui::TopBottomPanel::bottom("console")
-            .resizable(true)
-            .default_height(100.0)
-            .min_height(64.0)
-            .frame(
-                Frame::new()
-                    .fill(theme::PANEL)
-                    .inner_margin(Margin::same(8)),
-            )
-            .show(ctx, |ui| {
-                self.console_panel(ui);
-            });
-
-        match self.show_records.chrome(self.model.inspector_open) {
-            RecordsChrome::Grids => {
-                egui::TopBottomPanel::bottom("records")
-                    .resizable(true)
-                    .default_height(240.0)
-                    .min_height(120.0)
-                    .frame(
-                        Frame::new()
-                            .fill(theme::PANEL)
-                            .inner_margin(Margin::same(8)),
-                    )
-                    .show(ctx, |ui| {
-                        self.inspector(ui);
-                    });
-            }
-            RecordsChrome::Collapsed => {
-                egui::TopBottomPanel::bottom("records-bar")
-                    .exact_height(28.0)
-                    .frame(
-                        Frame::new()
-                            .fill(theme::PANEL)
-                            .inner_margin(Margin::symmetric(8, 4)),
-                    )
-                    .show(ctx, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new("Records").strong().small());
-                            ui.label(
-                                RichText::new("collapsed — graph keeps the space")
-                                    .small()
-                                    .color(theme::MUTED),
-                            );
-                            if ui.small_button("Show").clicked() {
-                                self.model.inspector_open = true;
-                            }
-                        });
-                    });
-            }
-            RecordsChrome::OnGraphHint => {
-                // Separate id so the slim bar does not overwrite the
-                // resizable Records pane height in egui memory.
-                egui::TopBottomPanel::bottom("records_on_graph")
-                    .exact_height(ON_GRAPH_RECORDS_HEIGHT)
-                    .resizable(false)
-                    .frame(
-                        Frame::new()
-                            .fill(theme::PANEL)
-                            .inner_margin(Margin::symmetric(8, 6)),
-                    )
-                    .show(ctx, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new("Records").strong());
-                            ui.add(
-                                egui::Label::new(
-                                    RichText::new(ShowRecords::ON_GRAPH_PANE_HINT)
-                                        .small()
-                                        .color(theme::MUTED),
-                                )
-                                .truncate(),
-                            );
-                        });
-                    });
-            }
-        }
-
-        egui::SidePanel::left("source")
-            .resizable(true)
-            .default_width(380.0)
-            .min_width(240.0)
-            .frame(
-                Frame::new()
-                    .fill(theme::PANEL)
-                    .inner_margin(Margin::same(8)),
-            )
-            .show(ctx, |ui| {
-                self.source_panel(ui);
-            });
-
-        egui::SidePanel::left("palette")
-            .resizable(true)
-            .default_width(220.0)
-            .min_width(160.0)
-            .frame(
-                Frame::new()
-                    .fill(theme::PANEL)
-                    .inner_margin(Margin::same(8)),
-            )
-            .show(ctx, |ui| {
-                self.palette_panel(ui);
-            });
-
-        egui::SidePanel::right("properties")
-            .resizable(true)
-            .default_width(300.0)
-            .min_width(220.0)
-            .frame(
-                Frame::new()
-                    .fill(theme::PANEL)
-                    .inner_margin(Margin::same(8)),
-            )
-            .show(ctx, |ui| {
-                self.properties_panel(ui);
-            });
+        self.workspace.apply_pending();
+        self.show_auto_hide_strips(ctx);
 
         egui::CentralPanel::default()
             .frame(Frame::new().fill(theme::BG).inner_margin(Margin::same(0)))
             .show(ctx, |ui| {
-                self.graph_panel(ui);
+                self.workspace.dock_area = ui.max_rect();
+                let mut dock = std::mem::replace(
+                    &mut self.workspace.dock,
+                    DockState::new(vec![PaneKind::Graph]),
+                );
+                let style = dock::dock_style(ui.style().as_ref());
+                DockArea::new(&mut dock)
+                    .id(egui::Id::new("pipe-dock"))
+                    .style(style)
+                    .show_close_buttons(true)
+                    .show_add_buttons(false)
+                    .show_leaf_collapse_buttons(false)
+                    .show_leaf_close_all_buttons(false)
+                    .draggable_tabs(true)
+                    .tab_context_menus(true)
+                    .show_inside(ui, &mut AppTabViewer { app: self });
+                self.workspace.dock = dock;
             });
+
+        self.workspace.apply_pending();
+        self.show_auto_hide_overlay(ctx);
+        self.sync_records_open();
+        self.maybe_persist_layout(ctx);
 
         self.maybe_graph_tooltip(ctx);
 
@@ -902,6 +826,7 @@ impl eframe::App for GuiApp {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.persist_layout();
         if self.worker.shutdown(SHUTDOWN_JOIN) {
             return;
         }
@@ -974,6 +899,7 @@ impl GuiApp {
                     .color(theme::TEXT)
                     .strong(),
             );
+            self.view_menu(ui);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui.button("Quit").clicked() {
                     *quit = true;
@@ -2427,6 +2353,7 @@ impl GuiApp {
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui.small_button("Hide").clicked() {
+                    self.workspace.queue(LayoutAction::Close(PaneKind::Records));
                     self.model.inspector_open = false;
                 }
             });
@@ -2608,6 +2535,9 @@ impl GuiApp {
         if mode.pane_shows_grids() {
             self.model.inspector_open = true;
             self.preview.clear();
+            if !self.workspace.is_listed(PaneKind::Records) {
+                self.workspace.reopen(PaneKind::Records);
+            }
         }
         let _ = crate::settings::save_persisted(mode);
     }
@@ -3254,6 +3184,236 @@ impl GuiApp {
         }
     }
 
+    fn view_menu(&mut self, ui: &mut Ui) {
+        ui.menu_button("View", |ui| {
+            for pane in PaneKind::ALL {
+                if pane == PaneKind::Graph {
+                    let mut on = true;
+                    ui.add_enabled(false, egui::Checkbox::new(&mut on, pane.title()));
+                    continue;
+                }
+                let mut listed = self.workspace.is_listed(pane);
+                if ui.checkbox(&mut listed, pane.title()).changed() {
+                    if listed {
+                        self.workspace.queue(LayoutAction::Reopen(pane));
+                    } else {
+                        self.workspace.queue(LayoutAction::Close(pane));
+                    }
+                }
+            }
+            ui.separator();
+            if ui.button("Reset layout").clicked() {
+                self.workspace.queue(LayoutAction::Reset);
+                ui.close();
+            }
+        });
+    }
+
+    fn show_pane_body(&mut self, ui: &mut Ui, pane: PaneKind) {
+        match pane {
+            PaneKind::Source => self.source_panel(ui),
+            PaneKind::Palette => self.palette_panel(ui),
+            PaneKind::Graph => self.graph_panel(ui),
+            PaneKind::Properties => self.properties_panel(ui),
+            PaneKind::Records => {
+                if self.show_records.grids_on_graph() {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("Records").strong());
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(ShowRecords::ON_GRAPH_PANE_HINT)
+                                    .small()
+                                    .color(theme::MUTED),
+                            )
+                            .truncate(),
+                        );
+                    });
+                } else {
+                    self.inspector(ui);
+                }
+            }
+            PaneKind::Console => self.console_panel(ui),
+        }
+    }
+
+    fn show_auto_hide_strips(&mut self, ctx: &egui::Context) {
+        for edge in dock::DockEdge::ALL {
+            let panes = self.workspace.hidden_on(edge);
+            if panes.is_empty() {
+                continue;
+            }
+            let frame = Frame::new()
+                .fill(theme::PANEL_ALT)
+                .inner_margin(Margin::symmetric(2, 4));
+            match edge {
+                dock::DockEdge::Left => {
+                    egui::SidePanel::left("ah-left")
+                        .exact_width(AUTO_HIDE_STRIP)
+                        .resizable(false)
+                        .frame(frame)
+                        .show(ctx, |ui| self.draw_auto_hide_strip(ui, &panes));
+                }
+                dock::DockEdge::Right => {
+                    egui::SidePanel::right("ah-right")
+                        .exact_width(AUTO_HIDE_STRIP)
+                        .resizable(false)
+                        .frame(frame)
+                        .show(ctx, |ui| self.draw_auto_hide_strip(ui, &panes));
+                }
+                dock::DockEdge::Top => {
+                    egui::TopBottomPanel::top("ah-top")
+                        .exact_height(AUTO_HIDE_STRIP)
+                        .resizable(false)
+                        .frame(frame)
+                        .show(ctx, |ui| self.draw_auto_hide_strip(ui, &panes));
+                }
+                dock::DockEdge::Bottom => {
+                    egui::TopBottomPanel::bottom("ah-bottom")
+                        .exact_height(AUTO_HIDE_STRIP)
+                        .resizable(false)
+                        .frame(frame)
+                        .show(ctx, |ui| self.draw_auto_hide_strip(ui, &panes));
+                }
+            }
+        }
+    }
+
+    fn draw_auto_hide_strip(&mut self, ui: &mut Ui, panes: &[PaneKind]) {
+        let vertical = ui.available_width() < ui.available_height();
+        if vertical {
+            ui.vertical_centered(|ui| {
+                for pane in panes {
+                    self.auto_hide_strip_button(ui, *pane);
+                }
+            });
+        } else {
+            ui.horizontal(|ui| {
+                for pane in panes {
+                    self.auto_hide_strip_button(ui, *pane);
+                }
+            });
+        }
+    }
+
+    fn auto_hide_strip_button(&mut self, ui: &mut Ui, pane: PaneKind) {
+        let shown = self.workspace.revealed() == Some(pane);
+        let resp = ui.add(
+            egui::Button::new(RichText::new(pane.short_title()).small())
+                .fill(if shown {
+                    theme::ACCENT_DIM
+                } else {
+                    theme::PANEL_ALT
+                })
+                .min_size(Vec2::new(18.0, 18.0)),
+        );
+        if resp.hovered() {
+            self.workspace.queue(LayoutAction::Reveal(pane));
+            self.auto_hide_until = Some(Instant::now() + Duration::from_millis(400));
+        }
+        if resp.clicked() {
+            if shown {
+                self.workspace.collapse_revealed();
+            } else {
+                self.workspace.queue(LayoutAction::Reveal(pane));
+                self.auto_hide_until = Some(Instant::now() + Duration::from_millis(800));
+            }
+        }
+    }
+
+    fn show_auto_hide_overlay(&mut self, ctx: &egui::Context) {
+        let Some(pane) = self.workspace.revealed() else {
+            return;
+        };
+        let Some(state) = self.workspace.auto_hidden.get(&pane).cloned() else {
+            return;
+        };
+        let area = self.workspace.dock_area;
+        if area.width() < 8.0 || area.height() < 8.0 {
+            return;
+        }
+        let rect = dock::overlay_rect(state.edge, area);
+        let mut pin = false;
+        let mut close = false;
+        let inner = egui::Area::new(egui::Id::new(("pipe-autohide", pane.title())))
+            .order(egui::Order::Foreground)
+            .fixed_pos(rect.min)
+            .constrain(false)
+            .show(ctx, |ui| {
+                ui.set_min_size(rect.size());
+                ui.set_max_size(rect.size());
+                Frame::new()
+                    .fill(theme::PANEL)
+                    .stroke(Stroke::new(1.0_f32, theme::BORDER))
+                    .inner_margin(Margin::same(8))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(pane.title()).strong());
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if ui
+                                    .small_button("Close")
+                                    .on_hover_text("Close this pane. Reopen it from View.")
+                                    .clicked()
+                                {
+                                    close = true;
+                                }
+                                if ui
+                                    .small_button("Pin")
+                                    .on_hover_text("Dock this pane again.")
+                                    .clicked()
+                                {
+                                    pin = true;
+                                }
+                            });
+                        });
+                        ui.add_space(4.0);
+                        self.show_pane_body(ui, pane);
+                    });
+            });
+        let pointer = ctx.input(|i| i.pointer.latest_pos());
+        let over = inner.response.contains_pointer()
+            || pointer.is_some_and(|p| inner.response.rect.contains(p) || rect.contains(p));
+        if pin {
+            self.workspace.queue(LayoutAction::Pin(pane));
+            self.workspace.apply_pending();
+            return;
+        }
+        if close {
+            self.workspace.queue(LayoutAction::Close(pane));
+            self.workspace.apply_pending();
+            return;
+        }
+        let hold = self.palette_drag.is_some()
+            || ctx.input(|i| i.pointer.primary_down() || i.pointer.secondary_down());
+        if over || hold {
+            self.auto_hide_until = Some(Instant::now() + Duration::from_millis(400));
+        } else if self.auto_hide_until.is_none_or(|t| Instant::now() >= t) {
+            self.workspace.collapse_revealed();
+        }
+    }
+
+    fn sync_records_open(&mut self) {
+        self.model.inspector_open = self.workspace.is_listed(PaneKind::Records)
+            && !self.workspace.is_auto_hidden(PaneKind::Records);
+    }
+
+    fn persist_layout(&mut self) {
+        if !self.workspace.take_dirty() {
+            return;
+        }
+        let json = self.workspace.to_json();
+        let _ = crate::settings::save_pane_layout(&json);
+    }
+
+    fn maybe_persist_layout(&mut self, ctx: &egui::Context) {
+        if self.frames < 3 {
+            return;
+        }
+        if ctx.input(|i| i.pointer.primary_down() || i.pointer.secondary_down()) {
+            return;
+        }
+        self.persist_layout();
+    }
+
     fn unsaved_modal(&mut self, ctx: &egui::Context, _quit: &mut bool) {
         let mut save = false;
         let mut discard = false;
@@ -3285,6 +3445,87 @@ impl GuiApp {
         }
         if cancel {
             self.model.cancel_close();
+        }
+    }
+}
+
+struct AppTabViewer<'a> {
+    app: &'a mut GuiApp,
+}
+
+impl TabViewer for AppTabViewer<'_> {
+    type Tab = PaneKind;
+
+    fn title(&mut self, tab: &mut Self::Tab) -> egui::WidgetText {
+        tab.title().into()
+    }
+
+    fn ui(&mut self, ui: &mut Ui, tab: &mut Self::Tab) {
+        self.app.workspace.last_rects.insert(*tab, ui.max_rect());
+        self.app.show_pane_body(ui, *tab);
+    }
+
+    fn id(&mut self, tab: &mut Self::Tab) -> egui::Id {
+        egui::Id::new(("pipe-pane", tab.title()))
+    }
+
+    fn is_closeable(&self, tab: &Self::Tab) -> bool {
+        tab.can_close()
+    }
+
+    fn on_close(&mut self, tab: &mut Self::Tab) -> OnCloseResponse {
+        if tab.can_close() {
+            OnCloseResponse::Close
+        } else {
+            OnCloseResponse::Ignore
+        }
+    }
+
+    fn context_menu(
+        &mut self,
+        ui: &mut Ui,
+        tab: &mut Self::Tab,
+        _surface: egui_dock::SurfaceIndex,
+        _node: egui_dock::NodeIndex,
+    ) {
+        if !tab.can_auto_hide() {
+            return;
+        }
+        let pinned = self.app.workspace.is_pinned(*tab);
+        let label = if pinned { "Unpin (auto-hide)" } else { "Pin" };
+        if ui.button(label).clicked() {
+            if pinned {
+                self.app.workspace.queue(LayoutAction::Unpin(*tab));
+            } else {
+                self.app.workspace.queue(LayoutAction::Pin(*tab));
+            }
+            ui.close();
+        }
+    }
+
+    fn scroll_bars(&self, _tab: &Self::Tab) -> [bool; 2] {
+        [false, false]
+    }
+
+    fn tab_style_override(&self, tab: &Self::Tab, global_style: &TabStyle) -> Option<TabStyle> {
+        if *tab != PaneKind::Graph {
+            return None;
+        }
+        let mut style = global_style.clone();
+        style.tab_body.inner_margin = Margin::same(0);
+        style.tab_body.bg_fill = theme::BG;
+        Some(style)
+    }
+
+    fn on_tab_button(&mut self, tab: &mut Self::Tab, response: &egui::Response) {
+        if *tab == PaneKind::Graph {
+            response
+                .clone()
+                .on_hover_text("The graph cannot be closed.");
+        } else {
+            response
+                .clone()
+                .on_hover_text("Drag to dock or float. Right-click to pin, unpin, or close.");
         }
     }
 }

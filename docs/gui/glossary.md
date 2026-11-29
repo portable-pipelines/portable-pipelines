@@ -232,7 +232,11 @@ on that row.
 | **Connection points** | Numbered inputs and outputs on a stage, including unused catalog streams. |
 | **matched** / **unmatched** | LOCATE’s default words for output 0 and output 1. Display only. |
 | **Records** | Run summary, or the selected stage/connection grid. |
-| **Hide** / **Show** | Collapse or restore Records (In Records pane). |
+| **Hide** | Close Records. Reopen it from **View**. |
+| **View** | Title-row menu of every pane, plus **Reset layout**. |
+| **Reset layout** | Restore the default pane arrangement. |
+| **Unpin (auto-hide)** | Collapse a pane to a labelled strip on an edge. |
+| **Pin** | Dock an auto-hidden pane again. |
 | **No live session** | Records header when nothing has started. |
 | **Ended rc 0** | Records header after a successful run. |
 | **N steps taken** | How many times you pressed **Step one record**. Run leaves this at the Step count. |

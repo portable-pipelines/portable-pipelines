@@ -4,6 +4,7 @@
 //! Opening a file or drawing the graph does not run the pipeline.
 
 pub mod app;
+pub mod dock;
 pub mod document;
 pub mod edit;
 pub mod field_hints;
@@ -31,6 +32,7 @@ pub use graph::{layout, LayoutDirection};
 pub use model::GuiModel;
 pub use renderer::{GuiRenderer, ENV_RENDERER};
 
+use crate::dock::DockPreset;
 use crate::settings::ShowRecords;
 use std::path::PathBuf;
 
@@ -78,6 +80,8 @@ pub struct GuiArgs {
     pub drop_verbs: Option<Vec<String>>,
     /// Override the My scripts folder for this session.
     pub scripts_folder: Option<PathBuf>,
+    /// Screenshot aid: force a pane arrangement.
+    pub dock_preset: DockPreset,
 }
 
 pub fn parse_gui_args(args: &[String]) -> Result<GuiArgs, String> {
@@ -257,6 +261,15 @@ pub fn parse_gui_args(args: &[String]) -> Result<GuiArgs, String> {
                 let v = s.strip_prefix("--renderer=").unwrap();
                 out.renderer = Some(GuiRenderer::parse(v)?);
             }
+            "--pane-layout" => {
+                i += 1;
+                let v = args
+                    .get(i)
+                    .ok_or("--pane-layout requires default or rearranged")?;
+                out.dock_preset = DockPreset::parse(v).ok_or_else(|| {
+                    format!("--pane-layout expected default or rearranged, got {v}")
+                })?;
+            }
             "--scripts-folder" => {
                 i += 1;
                 let p = args.get(i).ok_or("--scripts-folder requires a path")?;
@@ -302,7 +315,7 @@ pub fn usage() -> String {
      --show-records pane|graph, --hover-verb NAME, --col-widths W,W,…, --edit-to TEXT,\n\
      --drag-verb NAME, --drag-target port|edge|canvas, --apply-place, --delete-verb NAME,\n\
      --wire-from verb:out:N, --wire-to verb:in:N, --place-on verb:out:N, --layout horizontal|vertical,\n\
-     and --drop-verbs a,b,c are screenshot/test aids."
+     --drop-verbs a,b,c, and --pane-layout default|rearranged are screenshot/test aids."
         .into()
 }
 
@@ -439,6 +452,16 @@ mod arg_tests {
             g.drop_verbs.as_deref(),
             Some(&["literal".into(), "duplicate".into(), "locate".into()][..])
         );
+        assert_eq!(g.dock_preset, DockPreset::SavedOrDefault);
+    }
+
+    #[test]
+    fn pane_layout_flag() {
+        let g = parse_gui_args(&["--pane-layout".into(), "rearranged".into()]).unwrap();
+        assert_eq!(g.dock_preset, DockPreset::Rearranged);
+        let err = parse_gui_args(&["--pane-layout".into(), "lanes".into()]).unwrap_err();
+        assert!(err.contains("default or rearranged"), "{err}");
+        assert!(!err.to_lowercase().contains("debugger"));
     }
 
     #[test]

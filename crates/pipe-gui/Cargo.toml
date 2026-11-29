@@ -41,9 +41,11 @@ wgpu = { version = "25.0", default-features = false, features = [
     "vulkan",
     "wgsl",
 ] }
-egui = "0.32"
+egui = { version = "0.32", features = ["serde"] }
 png = "0.17"
 serde_json = { version = "1", features = ["preserve_order"] }
+egui_dock = { version = "0.17", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
 
 [target.'cfg(windows)'.dependencies]
 # Native Windows file dialogs (comdlg32). No extra runtime.

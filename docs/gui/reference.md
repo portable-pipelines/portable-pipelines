@@ -6,20 +6,21 @@ the guided tour. If you are hunting for one checkbox, start from the
 list below.
 
 1. [Launch and files](#launch-and-files)
-2. [The Source pane](#the-source-pane)
-3. [The Palette](#the-palette)
-4. [The Properties pane](#the-properties-pane)
-5. [Run, Step, Pause, Stop, Quit](#run-step-pause-stop-quit)
-6. [The graph](#the-graph)
-7. [Marks and badges](#marks-and-badges)
-8. [Hover and Show records](#hover-and-show-records)
-9. [The Records pane](#the-records-pane)
-10. [The spreadsheet](#the-spreadsheet)
-11. [Console and messages](#console-and-messages)
-12. [Python, REXX, and COMMAND](#python-rexx-and-command)
-13. [Keyboard](#keyboard)
-14. [Renderer](#renderer)
-15. [Limits](#limits)
+2. [Panes and layout](#panes-and-layout)
+3. [The Source pane](#the-source-pane)
+4. [The Palette](#the-palette)
+5. [The Properties pane](#the-properties-pane)
+6. [Run, Step, Pause, Stop, Quit](#run-step-pause-stop-quit)
+7. [The graph](#the-graph)
+8. [Marks and badges](#marks-and-badges)
+9. [Hover and Show records](#hover-and-show-records)
+10. [The Records pane](#the-records-pane)
+11. [The spreadsheet](#the-spreadsheet)
+12. [Console and messages](#console-and-messages)
+13. [Python, REXX, and COMMAND](#python-rexx-and-command)
+14. [Keyboard](#keyboard)
+15. [Renderer](#renderer)
+16. [Limits](#limits)
 
 The [glossary](glossary.md) is the same vocabulary as a table. The
 [FAQ](faq.md) is symptoms and causes.
@@ -68,16 +69,49 @@ confirms the copy. **newlines LF** or
 **newlines CRLF** follows the file. **UTF-8 BOM** appears when a BOM is
 present.
 
-Layout, **Show records**, the last `.pipe` folder, and the My scripts
-folder are stored in `gui.json` under the per-user config directory
-(`%APPDATA%\portable-pipelines` on Windows, `~/Library/Application
-Support/portable-pipelines` on macOS, `$XDG_CONFIG_HOME/portable-pipelines`
-or `~/.config/portable-pipelines` on Linux). A missing or corrupt file
-uses the defaults. Extra keys are kept so later window layout can be
-added. **Run again**, **Step again**, and **Restart** do not rewrite
-it. `--layout`, `--show-records`, and `--scripts-folder` override that
+Layout (Horizontal or Vertical), **Show records**, the last `.pipe`
+folder, the My scripts folder, and the pane layout (dock tree, sizes,
+pinned and auto-hidden panes) are stored in `gui.json` under the
+per-user config directory (`%APPDATA%\portable-pipelines` on Windows,
+`~/Library/Application Support/portable-pipelines` on macOS,
+`$XDG_CONFIG_HOME/portable-pipelines` or
+`~/.config/portable-pipelines` on Linux). A missing or corrupt file
+uses the defaults. A corrupt or old pane layout falls back to the
+default arrangement. Extra keys are kept when any field is saved.
+**Run again**, **Step again**, and **Restart** do not rewrite it.
+`--layout`, `--show-records`, and `--scripts-folder` override that
 launch only. The default scripts folder is not written until you press
 **Change folder**.
+
+## Panes and layout
+
+The title row and the Marks legend stay fixed. Source, Palette, the
+graph, Properties, Records, and Console and messages are dockable
+panes. The first launch matches the usual arrangement: Source,
+Palette, the graph, and Properties across the top, Records then
+Console and messages below.
+
+![The default pane layout: Source, Palette, Graph, and Properties across the top, Records and Console below.](images/layout-default.png)
+
+Drag a pane’s tab to another edge, onto another tab bar to make a tab
+group, or off the window to float it. Drag the splitters between panes
+to resize them. The graph cannot be closed. Close any other pane with
+its tab close button, or uncheck it under **View**. **View** lists
+every pane; check a closed pane to open it again. **View → Reset
+layout** restores the default arrangement, pins every pane, and
+clears auto-hide.
+
+Right-click a tab and choose **Unpin (auto-hide)** to collapse that
+pane to a labelled strip on the nearest edge. Click or hover the
+label to slide the pane out. **Pin** on the slide-out docks it again.
+Auto-hide is a simple pin and strip; it does not animate, and
+dragging a stage from an unpinned Palette is awkward, so keep Palette
+pinned while you build a pipe.
+
+The pane layout is remembered in `gui.json` and restored on the next
+launch.
+
+![A rearranged layout: Palette on the left, Source on the right, and Properties, Records, and Console along the bottom.](images/layout-rearranged.png)
 
 `untitled  • unsaved` means the Source text has no file yet, or
 differs from disk. Quit and the window close box ask **Save the
@@ -194,8 +228,10 @@ rewritten from the graph yet.
 
 ## The Properties pane
 
-The right-hand pane is **Properties**. It is docked, like a Visual
-Studio property sheet. Click a stage on the graph (or in Source) to
+The **Properties** pane is the selected stage’s operands, catalog
+syntax and help, and display names for numbered connection points.
+It starts on the right. You can dock it, float it, or auto-hide it
+like the other panes. Click a stage on the graph (or in Source) to
 fill it. Long help or many connection points scroll the same way as
 Source.
 
@@ -445,13 +481,14 @@ again, for the stage or connection that is selected. Escape or
 
 ## The Records pane
 
-**Records** is a resizable, collapsible pane under the graph. **Hide**
-/ **Show** toggle it. When the grids or notes are taller or wider than
-the pane, it scrolls with the wheel and a bar.
+**Records** starts under the graph. **Hide** closes it. Reopen it from
+**View**, or auto-hide it with **Unpin** on the tab. When the grids or
+notes are taller or wider than the pane, it scrolls with the wheel and
+a bar.
 
 When **Show records** is **On the graph**, Records is a short hint
 instead of grids. Switch back to **In Records pane** to restore the
-pane and its grids immediately.
+grids immediately, and reopen Records if it was closed.
 
 With nothing selected it is a run summary: status, steps taken,
 per-stage marks, and where a record is waiting. If every stage has
