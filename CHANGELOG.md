@@ -6,8 +6,9 @@ workspace version in `Cargo.toml`.
 ## [Unreleased]
 
 The GUI lists your own REXX and Python stages under **My REXX and
-Python stages**. How `pipe` parses and runs a specification is
-unchanged.
+Python stages**. Panes can be resized, docked, floated, auto-hidden,
+closed, and reopened, and the arrangement is remembered. How `pipe`
+parses and runs a specification is unchanged.
 
 Added:
 
@@ -17,6 +18,15 @@ Added:
   remembers the path in `gui.json`. `--scripts-folder` sets it for this
   session. Drop a row onto the graph and Source gets a path relative to
   the working directory. **My pipes** stays empty.
+- Flexible panes in the GUI: Source, Palette, the graph, Properties,
+  Records, and Console and messages can be resized, re-docked, grouped
+  in tabs, floated, auto-hidden to an edge strip, and closed. The graph
+  cannot be closed. **View** reopens a closed pane. **Reset layout**
+  restores the default arrangement (Source, Palette, the graph, and
+  Properties across the top, Records and Console below). The dock tree,
+  sizes, and pin state are stored in `gui.json`. A corrupt or old
+  layout uses the default. The title row and the Marks legend stay
+  fixed. How `pipe` parses and runs is unchanged.
 
 ## [0.3.4] - 2026-11-25
 

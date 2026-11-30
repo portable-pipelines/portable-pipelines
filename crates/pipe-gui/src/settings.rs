@@ -92,6 +92,7 @@ pub const ON_GRAPH_RECORDS_HEIGHT: f32 = 40.0;
 pub const LAYOUT_KEY: &str = "layout";
 pub const LAST_FOLDER_KEY: &str = "last_folder";
 pub const SCRIPTS_FOLDER_KEY: &str = "scripts_folder";
+pub const PANE_LAYOUT_KEY: &str = "pane_layout";
 
 /// Display settings remembered between launches. Unknown JSON keys stay
 /// on disk when any field is saved.
@@ -101,6 +102,9 @@ pub struct GuiPrefs {
     pub layout: LayoutDirection,
     pub last_folder: Option<PathBuf>,
     pub scripts_folder: Option<PathBuf>,
+    /// Dock tree, sizes, and pin/auto-hide state. Invalid objects are kept
+    /// on disk and ignored at load.
+    pub pane_layout: Option<serde_json::Value>,
 }
 
 impl GuiPrefs {
@@ -262,11 +266,13 @@ fn prefs_from_value(v: &serde_json::Value) -> GuiPrefs {
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(PathBuf::from);
+    let pane_layout = v.get(PANE_LAYOUT_KEY).cloned().filter(|x| x.is_object());
     GuiPrefs {
         show_records,
         layout,
         last_folder,
         scripts_folder,
+        pane_layout,
     }
 }
 
@@ -278,6 +284,9 @@ fn write_prefs_fields(v: &mut serde_json::Value, prefs: &GuiPrefs) {
     }
     if let Some(dir) = &prefs.scripts_folder {
         v[SCRIPTS_FOLDER_KEY] = serde_json::Value::String(dir.to_string_lossy().into_owned());
+    }
+    if let Some(layout) = &prefs.pane_layout {
+        write_pane_layout_value(v, layout);
     }
 }
 
@@ -336,6 +345,33 @@ pub fn save_prefs_to_path(path: &Path, prefs: &GuiPrefs) -> Result<(), String> {
     let mut v = read_config_object(path);
     write_prefs_fields(&mut v, prefs);
     write_config_object(path, &v)
+}
+
+fn write_pane_layout_value(v: &mut serde_json::Value, layout: &serde_json::Value) {
+    if let (Some(existing), Some(incoming)) = (
+        v.get(PANE_LAYOUT_KEY).and_then(|x| x.as_object()).cloned(),
+        layout.as_object(),
+    ) {
+        let mut merged = existing;
+        for (k, val) in incoming {
+            merged.insert(k.clone(), val.clone());
+        }
+        v[PANE_LAYOUT_KEY] = serde_json::Value::Object(merged);
+    } else {
+        v[PANE_LAYOUT_KEY] = layout.clone();
+    }
+}
+
+/// Write `pane_layout` without dropping other `gui.json` keys, including
+/// unknown keys already inside `pane_layout`.
+pub fn write_pane_layout(path: &Path, layout: &serde_json::Value) -> Result<(), String> {
+    let mut v = read_config_object(path);
+    write_pane_layout_value(&mut v, layout);
+    write_config_object(path, &v)
+}
+
+pub fn save_pane_layout(layout: &serde_json::Value) -> Result<(), String> {
+    write_pane_layout(&config_path(), layout)
 }
 
 pub fn load_column_widths_from_path(path: &Path) -> HashMap<String, Vec<f32>> {
@@ -598,6 +634,7 @@ mod tests {
         assert_eq!(load_last_folder_from_path(&path), None);
         assert_eq!(load_scripts_folder_from_path(&path), None);
         assert_eq!(load_from_path(&path), ShowRecords::Pane);
+        assert_eq!(load_prefs_from_path(&path).pane_layout, None);
     }
 
     #[test]
@@ -617,6 +654,7 @@ mod tests {
         assert_eq!(prefs.layout, LayoutDirection::Horizontal);
         assert_eq!(prefs.last_folder, None);
         assert_eq!(prefs.scripts_folder, None);
+        assert_eq!(prefs.pane_layout, None);
         let _ = fs::remove_file(&path);
     }
 
@@ -631,6 +669,7 @@ mod tests {
             layout: LayoutDirection::Vertical,
             last_folder: Some(folder.clone()),
             scripts_folder: Some(scripts.clone()),
+            pane_layout: None,
         };
         save_prefs_to_path(&path, &prefs).unwrap();
         assert_eq!(load_prefs_from_path(&path), prefs);
@@ -709,6 +748,7 @@ mod tests {
                 layout: LayoutDirection::Vertical,
                 last_folder: None,
                 scripts_folder: None,
+                pane_layout: None,
             },
         )
         .unwrap();
@@ -737,6 +777,7 @@ mod tests {
                 layout: LayoutDirection::Horizontal,
                 last_folder: None,
                 scripts_folder: None,
+                pane_layout: None,
             },
         )
         .unwrap();
@@ -788,6 +829,46 @@ mod tests {
         );
         restore();
         let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn pane_layout_roundtrip_keeps_unknown_keys() {
+        let path = temp_path("pane-layout");
+        fs::write(
+            &path,
+            "{\n  \"theme\": \"dark\",\n  \"pane_layout\": { \"custom\": 1 }\n}\n",
+        )
+        .unwrap();
+        let layout = serde_json::json!({
+            "version": 1,
+            "dock": { "note": "placeholder" },
+            "pinned": { "source": true }
+        });
+        write_pane_layout(&path, &layout).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains("\"theme\": \"dark\""), "{text}");
+        assert!(text.contains("\"custom\": 1"), "{text}");
+        assert!(text.contains("\"version\": 1"), "{text}");
+        assert!(!text.to_lowercase().contains("debugger"));
+        let prefs = load_prefs_from_path(&path);
+        assert!(prefs.pane_layout.is_some());
+        save_prefs_to_path(
+            &path,
+            &GuiPrefs {
+                show_records: ShowRecords::Pane,
+                layout: LayoutDirection::Horizontal,
+                last_folder: None,
+                scripts_folder: None,
+                pane_layout: None,
+            },
+        )
+        .unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(
+            text.contains("pane_layout"),
+            "unset pane_layout must not clear a stored one: {text}"
+        );
+        let _ = fs::remove_file(&path);
     }
 
     fn env_lock() -> std::sync::MutexGuard<'static, ()> {

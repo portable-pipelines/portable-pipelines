@@ -186,13 +186,14 @@ If the window does not open, go to
 
 From the top:
 
-**Title row.** “Portable Pipelines”. On the right:
+**Title row.** “Portable Pipelines”, then **View**. On the right:
 **Open**, **Save**, **Save as**, **Copy as Mermaid**, **Quit**. Open and Save as start in
 the last folder a `.pipe` was opened or saved (the open file’s
 folder if one is already loaded). **Copy as Mermaid** puts the pipe
 currently shown onto the clipboard as Mermaid flowchart text, fenced
 so GitHub can render it. Horizontal layout is left to right; Vertical
-is top to bottom.
+is top to bottom. **View** lists every pane so you can close or reopen
+one, and **Reset layout** restores the default arrangement.
 
 **File row.** The path, or `untitled`, with `• unsaved` when the
 text differs from disk. Then **working directory** and **Change**.
@@ -243,6 +244,19 @@ present.
 
 A hint sits next to the checkbox: *Drag a stage to move it. Wheel
 scrolls the pane under the pointer; Ctrl+wheel zooms. Drag empty canvas to pan.*
+
+The title row and the Marks legend stay put. Source, Palette, the
+graph, Properties, Records, and Console and messages are dockable.
+Drag a tab to another edge, into a tab group, or out to float it.
+Drag the splitters to resize. Unpin a pane to auto-hide it to an edge
+strip; click or hover the label to slide it out, then **Pin** to dock
+it again. The graph cannot be closed. Closed panes come back from
+**View**. The arrangement is remembered in `gui.json`.
+
+![The default pane layout.](gui/images/layout-default.png)
+
+*First launch: Source, Palette, the graph, and Properties across the
+top, Records and Console and messages below.*
 
 **Palette** (beside Source). Six groups from the stage catalog: device
 drivers, selection, filters and reformatting, multistream, my REXX and
@@ -303,8 +317,8 @@ counts) with the hint *Click to see records below.* **On the graph**
 puts those same grids on the hover card only; Records collapses to a
 short hint. Switch back to **In Records pane** to see the grids here
 again. **Hide** closes the Records pane so the graph has more room.
-**About this pipeline** (collapsed) names scripts and files in plain
-language.
+Reopen it from **View**. **About this pipeline** (collapsed) names
+scripts and files in plain language.
 
 **Console and messages** (bottom). CONSOLE output is captured here.
 CONSOLE stdin is refused (treated as end of file) so the window cannot
