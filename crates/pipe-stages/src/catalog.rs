@@ -1926,6 +1926,42 @@ const CATALOG: &[StageCatalogEntry] = &[
         NONE,
         FOUND_MISS,
     ),
+    entry(
+        "UNTAG",
+        PaletteGroup::FiltersAndReformatting,
+        1,
+        Some(1),
+        1,
+        Some(1),
+        "UNTAG [BLANK]",
+        "Removes HTML and XML tags from each record and writes the text that remains. BLANK writes a space for each tag.",
+        NONE,
+        NONE,
+    ),
+    entry(
+        "HTMLDECODE",
+        PaletteGroup::FiltersAndReformatting,
+        1,
+        Some(1),
+        1,
+        Some(1),
+        "HTMLDECODE [BLANK]",
+        "Converts HTML character references to characters. BLANK writes a space for a non-breaking space.",
+        NONE,
+        NONE,
+    ),
+    entry(
+        "HTMLENCODE",
+        PaletteGroup::FiltersAndReformatting,
+        1,
+        Some(1),
+        1,
+        Some(1),
+        "HTMLENCODE",
+        "Writes &, <, >, quotes, and apostrophes as HTML character references so the text can go into HTML.",
+        NONE,
+        NONE,
+    ),
 ];
 
 /// Every catalog row, in registration order.
@@ -2054,6 +2090,24 @@ mod tests {
         assert!(catalog_lookup("upper.py", &reg).is_none());
         assert!(catalog_lookup("REXX", &reg).is_none());
         assert!(is_language_stage_verb("script.rexx"));
+    }
+
+    #[test]
+    fn html_text_stages_are_filters() {
+        for name in ["UNTAG", "HTMLDECODE", "HTMLENCODE"] {
+            let e = catalog_entry(name).unwrap();
+            assert_eq!(e.group, PaletteGroup::FiltersAndReformatting);
+            assert_eq!(e.inputs.min, 1);
+            assert_eq!(e.inputs.max, Some(1));
+            assert_eq!(e.outputs.min, 1);
+            assert_eq!(e.outputs.max, Some(1));
+        }
+        assert!(catalog_entry("UNTAG").unwrap().syntax.contains("BLANK"));
+        assert!(catalog_entry("HTMLDECODE")
+            .unwrap()
+            .syntax
+            .contains("BLANK"));
+        assert_eq!(catalog_entry("HTMLENCODE").unwrap().syntax, "HTMLENCODE");
     }
 
     #[cfg(feature = "http")]

@@ -1,0 +1,61 @@
+# UNTAG, HTMLDECODE, and HTMLENCODE. No network.
+
+%% untag-page
+< examples/page.html | untag | console
+=> OsloNorway / LeedsUnited Kingdom / "Fish &amp; chips &ndash; a staple." / quoted greater-than
+
+%% untag-page-then-decode
+< examples/page.html | untag | htmldecode | console
+=> OsloNorway / LeedsUnited Kingdom / "Fish & chips – a staple." / quoted greater-than
+
+%% untag-blank-cells
+< examples/cells.html | untag blank | console
+=> " Oslo  Norway "
+
+%% untag-blank-then-space
+< examples/cells.html | untag blank | space | console
+=> Oslo Norway
+
+%% untag-cells-run-together
+< examples/cells.html | untag | console
+=> OsloNorway
+
+%% htmlencode-snippet
+< examples/to-encode.txt | htmlencode | console
+=> "Fish &amp; chips &lt;tag&gt;"
+
+%% htmlencode-decode-round-trip
+< examples/to-encode.txt | htmlencode | htmldecode | console
+=> "Fish & chips <tag>"
+
+%% htmldecode-named
+literal fish &amp; chips &copy;| htmldecode | console
+=> fish & chips ©
+
+%% htmldecode-decimal-hex
+literal &#65;&#x42;| htmldecode | console
+=> AB
+
+%% htmldecode-nbsp-blank
+literal X&nbsp;Y&#160;Z&#xA0;W| htmldecode blank | console
+=> "X Y Z W"
+
+%% htmldecode-nbsp-file
+< examples/nbsp.txt | htmldecode blank | console
+=> Oslo Norway
+
+%% htmldecode-unknown-left-alone
+literal &notanentity; &#; &#x; &amp| htmldecode | console
+=> "&notanentity; &#; &#x; &amp"
+
+%% htmlencode-unexpected-operand
+literal x | htmlencode blank | hole
+=> error: unexpected operand
+
+%% untag-unrecognized-operand
+literal x | untag space | hole
+=> error: unrecognized operand
+
+%% wikipedia-style-pipe-parses
+http get https://en.wikipedia.org/wiki/List_of_countries_and_dependencies_by_population lines | untag | htmldecode | console
+skip: fetches a URL; not an offline record assertion

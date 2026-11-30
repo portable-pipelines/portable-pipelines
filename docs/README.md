@@ -10,6 +10,8 @@ archives (IBM PDFs under `reference/` stay out of the zip).
 - [JSON rows and CSV](json-and-fields.md) — named fields, `$amount`,
   CSV in and out.
 - [Talking to the outside world](outside-world.md) — the `HTTP` stage.
+- [HTML tags and character references](html-text.md) — `UNTAG`,
+  `HTMLDECODE`, and `HTMLENCODE`.
 - [What works today](STATUS.md) — built-in stages against the Author’s
   Edition catalog.
 - [Pipeline examples](examples-reference.md) — harvested `pipe "…"`

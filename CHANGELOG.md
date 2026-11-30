@@ -8,13 +8,24 @@ workspace version in `Cargo.toml`.
 The GUI lists your own REXX and Python stages under **My REXX and
 Python stages**. Panes can be resized, docked, floated, auto-hidden,
 closed, and reopened, and the arrangement is remembered. A new `HTTP`
-stage makes web requests from a pipeline. The workspace Rust version
-is 1.85. Reset layout applies on the next frame so the window stays
-open. After the window is open, a panic is shown once and is not
-treated as a graphics startup failure.
+stage makes web requests from a pipeline. `UNTAG`, `HTMLDECODE`, and
+`HTMLENCODE` strip markup and convert HTML character references. The
+workspace Rust version is 1.85. Reset layout applies on the next frame
+so the window stays open. After the window is open, a panic is shown
+once and is not treated as a graphics startup failure.
 
 Added:
 
+- **UNTAG**, **HTMLDECODE**, and **HTMLENCODE** stages. `UNTAG` removes
+  HTML and XML tags from each record, drops comments and the content of
+  `script` and `style` elements, and keeps tag state across records.
+  `BLANK` writes a space for each tag. `HTMLDECODE` converts named HTML5
+  character references, decimal `&#160;`, and hex `&#xA0;` to characters;
+  unknown or malformed references stay as they are. `&nbsp;` becomes a
+  non-breaking space; `BLANK` writes a space instead. `HTMLENCODE` writes
+  `&`, `<`, `>`, quotes, and apostrophes as `&amp;`, `&lt;`, `&gt;`,
+  `&quot;`, and `&apos;`. User page:
+  [docs/html-text.md](docs/html-text.md).
 - **HTTP** stage, behind the `http` cargo feature (on by default, and
   included in release archives and in pipe-gui). As the first stage it
   makes one request to the url. Later in a pipeline it makes one request

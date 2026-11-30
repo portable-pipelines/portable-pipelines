@@ -2263,6 +2263,34 @@ skip: fetches a URL; not an offline record assertion
 < examples/libs.jsonl | pick $branch == /Harbor/ | json split $books | json collect $books | console
 => {"books":[{"title":"Sula","copies":2}]}
 
+%% readme-untag-page
+< examples/page.html | untag | console
+=> OsloNorway / LeedsUnited Kingdom / "Fish &amp; chips &ndash; a staple." / quoted greater-than
+
+%% readme-untag-htmldecode-page
+< examples/page.html | untag | htmldecode | console
+=> OsloNorway / LeedsUnited Kingdom / "Fish & chips – a staple." / quoted greater-than
+
+%% readme-untag-cells
+< examples/cells.html | untag | console
+=> OsloNorway
+
+%% readme-untag-blank-space
+< examples/cells.html | untag blank | space | console
+=> Oslo Norway
+
+%% readme-htmlencode
+< examples/to-encode.txt | htmlencode | console
+=> "Fish &amp; chips &lt;tag&gt;"
+
+%% readme-htmlencode-decode
+< examples/to-encode.txt | htmlencode | htmldecode | console
+=> "Fish & chips <tag>"
+
+%% readme-htmldecode-nbsp-blank
+< examples/nbsp.txt | htmldecode blank | console
+=> Oslo Norway
+
 %% readme-showcase-control-total
 (ENDCHAR ?) < examples/showcase/sales-report.txt | nfind 1| t: locate / TOTAL / | insert /T/ | k: faninany | examples/showcase/ctltotal.rexx | o: fanin 1 0 | console ? t: | verify 3.3 /0123456789/ | f: fanout | spec 2.6 strip 1 x09 next 10.7 strip next x09 next 19.18 strip next x09 next 39.5 strip next x09 next 46.10 strip next | examples/showcase/tsv2json.py branch region rep units:int amount_cents:cents | > examples/showcase/sales.jsonl | o: ? f: | insert /D/ | k:
 skip: writes a host file; runnable case is showcase-control-total

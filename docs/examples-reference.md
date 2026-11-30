@@ -6834,3 +6834,82 @@ Output:
 ```text
 {"books":[{"title":"Sula","copies":2}]}
 ```
+
+## HTML tags and character references
+
+`UNTAG` removes HTML and XML tags from each record. `HTMLDECODE` converts
+character references to characters. `HTMLENCODE` writes `&`, `<`, `>`,
+quotes, and apostrophes as character references. User-facing reference:
+[html-text.md](html-text.md).
+
+The `pipe "…"` lines below are the harvested catalog form. On Linux and
+macOS, swap the double quotes around the specification for single quotes.
+
+```text
+pipe "< examples/page.html | untag | console"
+```
+
+Output:
+```text
+OsloNorway
+LeedsUnited Kingdom
+Fish &amp; chips &ndash; a staple.
+quoted greater-than
+```
+
+```text
+pipe "< examples/page.html | untag | htmldecode | console"
+```
+
+Output:
+```text
+OsloNorway
+LeedsUnited Kingdom
+Fish & chips – a staple.
+quoted greater-than
+```
+
+```text
+pipe "< examples/cells.html | untag | console"
+```
+
+Output:
+```text
+OsloNorway
+```
+
+```text
+pipe "< examples/cells.html | untag blank | space | console"
+```
+
+Output:
+```text
+Oslo Norway
+```
+
+```text
+pipe "< examples/to-encode.txt | htmlencode | console"
+```
+
+Output:
+```text
+Fish &amp; chips &lt;tag&gt;
+```
+
+```text
+pipe "< examples/to-encode.txt | htmlencode | htmldecode | console"
+```
+
+Output:
+```text
+Fish & chips <tag>
+```
+
+```text
+pipe "< examples/nbsp.txt | htmldecode blank | console"
+```
+
+Output:
+```text
+Oslo Norway
+```
