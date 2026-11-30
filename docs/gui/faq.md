@@ -124,7 +124,8 @@ Right-click a tab and choose **Unpin (auto-hide)** to collapse it to
 an edge strip; click or hover the label to slide it out, then **Pin**.
 Close a pane with its tab close button or uncheck it under **View**.
 The graph cannot be closed. **View → Reset layout** restores the
-default arrangement. The title row and the Marks legend stay fixed.
+default arrangement on the next frame. The title row and the Marks
+legend stay fixed.
 
 ### Why does Source show a path for my script?
 

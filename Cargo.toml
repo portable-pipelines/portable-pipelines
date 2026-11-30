@@ -26,9 +26,7 @@ default-members = [
 version = "0.3.4"
 edition = "2021"
 license = "MIT OR Apache-2.0"
-description = "Portable Pipelines: a portable implementation of IBM CMS Pipelines (z/VM)"
 repository = "https://github.com/portable-pipelines/portable-pipelines"
-homepage = "https://github.com/portable-pipelines/portable-pipelines"
 rust-version = "1.85"
 publish = false
 
@@ -42,4 +40,3 @@ pipe-rexx = { path = "crates/pipe-rexx" }
 pipe-python = { path = "crates/pipe-python" }
 corosensei = "0.2"
 thiserror = "2"
-anyhow = "1"

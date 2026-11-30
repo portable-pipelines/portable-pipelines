@@ -560,7 +560,12 @@ impl GuiApp {
 
 impl eframe::App for GuiApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        crate::renderer::mark_window_started();
         theme::apply(ctx);
+        // Apply dock tree changes at the start of the frame, before any
+        // widgets are drawn, so AccessKit never sees a half-replaced tree.
+        self.workspace.apply_pending();
+        self.sync_records_open();
         if ctx.input(|i| {
             i.events
                 .iter()
@@ -708,7 +713,6 @@ impl eframe::App for GuiApp {
                 show_legend(ui, &mut self.model.legend_expanded);
             });
 
-        self.workspace.apply_pending();
         self.show_auto_hide_strips(ctx);
 
         egui::CentralPanel::default()
@@ -733,9 +737,7 @@ impl eframe::App for GuiApp {
                 self.workspace.dock = dock;
             });
 
-        self.workspace.apply_pending();
         self.show_auto_hide_overlay(ctx);
-        self.sync_records_open();
         self.maybe_persist_layout(ctx);
 
         self.maybe_graph_tooltip(ctx);
@@ -2350,7 +2352,6 @@ impl GuiApp {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui.small_button("Hide").clicked() {
                     self.workspace.queue(LayoutAction::Close(PaneKind::Records));
-                    self.model.inspector_open = false;
                 }
             });
         });
@@ -2531,7 +2532,8 @@ impl GuiApp {
             self.model.inspector_open = true;
             self.preview.clear();
             if !self.workspace.is_listed(PaneKind::Records) {
-                self.workspace.reopen(PaneKind::Records);
+                self.workspace
+                    .queue(LayoutAction::Reopen(PaneKind::Records));
             }
         }
         let _ = crate::settings::save_persisted(mode);
@@ -3368,12 +3370,10 @@ impl GuiApp {
             || pointer.is_some_and(|p| inner.response.rect.contains(p) || rect.contains(p));
         if pin {
             self.workspace.queue(LayoutAction::Pin(pane));
-            self.workspace.apply_pending();
             return;
         }
         if close {
             self.workspace.queue(LayoutAction::Close(pane));
-            self.workspace.apply_pending();
             return;
         }
         let hold = self.palette_drag.is_some()
@@ -3460,6 +3460,7 @@ impl TabViewer for AppTabViewer<'_> {
     }
 
     fn id(&mut self, tab: &mut Self::Tab) -> egui::Id {
+        // Stable across Reset layout so AccessKit can keep the same nodes.
         egui::Id::new(("pipe-pane", tab.title()))
     }
 
