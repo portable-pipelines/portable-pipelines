@@ -115,7 +115,7 @@ fn encode_and_round_trip() {
 #[test]
 fn wikipedia_style_pipe_parses() {
     parse_pipeline(
-        "http get https://en.wikipedia.org/wiki/List_of_countries_and_dependencies_by_population lines | untag | htmldecode | console",
+        "http get https://en.wikipedia.org/wiki/List_of_U.S._states_and_territories_by_population lines | untag | htmldecode blank | console",
     )
     .expect("parse");
 }

@@ -6592,16 +6592,16 @@ What each stage does:
 ## An HTML table from Wikipedia
 
 Wikipedia publishes a table of U.S. states and territories by population.
-`HTTP GET` with `LINES` fetches that page one HTML line per record. Ordinary
-stages keep the first table, drop the tags, and line the columns up. The
-walkthrough is
+`HTTP GET` with `LINES` fetches that page one HTML line per record. `UNTAG`
+and `HTMLDECODE` strip the markup and character references. The rest of the
+pipe keeps the first table and lines the columns up. The walkthrough is
 [examples/wikipedia-population/README.md](../examples/wikipedia-population/README.md).
 
 Needs a network. The numbers below are from 30 November 2026. Wikipedia
 updates the table, so a later run can print different counts.
 
 ```text
-pipe "http get https://en.wikipedia.org/wiki/List_of_U.S._states_and_territories_by_population lines | frtarget locate ,<table, | totarget locate ,</table>, | change ,<tr,~<tr, | change ,<td,@<td, | change ,<th,@<th, | split before string ,<, | split after string ,>, | nfind < | join * | split ~ | zone 2.1 verify /0123456789/ | take 10 | spec fieldseparator @ field 2 1.4 right field 3 strip 7 field 4 23.12 right field 5 37.12 right field 6 50.5 right | preface strliteral /Rank  State              2025 est.   2020 census Seats/ | console"
+pipe "http get https://en.wikipedia.org/wiki/List_of_U.S._states_and_territories_by_population lines | frtarget locate ,<table, | totarget locate ,</table>, | change ,<tr,~<tr, | change ,<td,@<td, | change ,<th,@<th, | untag | htmldecode blank | join * | split ~ | zone 2.1 verify /0123456789/ | take 10 | spec fieldseparator @ field 2 1.4 right field 3 strip 7 field 4 23.12 right field 5 37.12 right field 6 50.5 right | preface strliteral /Rank  State              2025 est.   2020 census Seats/ | console"
 ```
 
 Output:
@@ -6621,7 +6621,7 @@ Rank  State              2025 est.   2020 census Seats
 ```
 
 ```text
-pipe "http get https://en.wikipedia.org/wiki/List_of_U.S._states_and_territories_by_population lines | frtarget locate ,<table, | totarget locate ,</table>, | change ,<tr,~<tr, | change ,<td,@<td, | change ,<th,@<th, | split before string ,<, | split after string ,>, | nfind < | join * | split ~ | zone 2.1 verify /0123456789/ | change /,// | spec fieldseparator @ field 3 strip 1 field 4 21.12 right field 5 35.12 right | pick word -2 < word -1 | preface strliteral /State                  2025 est.   2020 census/ | console"
+pipe "http get https://en.wikipedia.org/wiki/List_of_U.S._states_and_territories_by_population lines | frtarget locate ,<table, | totarget locate ,</table>, | change ,<tr,~<tr, | change ,<td,@<td, | change ,<th,@<th, | untag | htmldecode blank | join * | split ~ | zone 2.1 verify /0123456789/ | change /,// | spec fieldseparator @ field 3 strip 1 field 4 21.12 right field 5 35.12 right | pick word -2 < word -1 | preface strliteral /State                  2025 est.   2020 census/ | console"
 ```
 
 Output:
@@ -6638,7 +6638,7 @@ Hawaii                   1432820       1455271
 ```
 
 ```text
-pipe "http get https://en.wikipedia.org/wiki/List_of_U.S._states_and_territories_by_population lines | frtarget locate ,<table, | totarget locate ,</table>, | change ,<tr,~<tr, | change ,<td,@<td, | change ,<th,@<th, | split before string ,<, | split after string ,>, | nfind < | join * | split ~ | zone 2.1 verify /0123456789/ | change /,// | spec fieldseparator @ field 3 strip 1 /,/ next field 4 next /,/ next field 5 next /,/ next field 6 next | sort | preface strliteral /state,est_2025,census_2020,house_seats/ | > states.csv"
+pipe "http get https://en.wikipedia.org/wiki/List_of_U.S._states_and_territories_by_population lines | frtarget locate ,<table, | totarget locate ,</table>, | change ,<tr,~<tr, | change ,<td,@<td, | change ,<th,@<th, | untag | htmldecode blank | join * | split ~ | zone 2.1 verify /0123456789/ | change /,// | spec fieldseparator @ field 3 strip 1 /,/ next field 4 next /,/ next field 5 next /,/ next field 6 next | sort | preface strliteral /state,est_2025,census_2020,house_seats/ | > states.csv"
 ```
 
 Output: *(writes `states.csv` in the current directory)*
@@ -6647,15 +6647,15 @@ The same reshape, reading the compact table in
 `examples/wikipedia-population/table.html`:
 
 ```text
-pipe "< examples/wikipedia-population/table.html | frtarget locate ,<table, | totarget locate ,</table>, | change ,<tr,~<tr, | change ,<td,@<td, | change ,<th,@<th, | split before string ,<, | split after string ,>, | nfind < | join * | split ~ | zone 2.1 verify /0123456789/ | take 10 | spec fieldseparator @ field 2 1.4 right field 3 strip 7 field 4 23.12 right field 5 37.12 right field 6 50.5 right | preface strliteral /Rank  State              2025 est.   2020 census Seats/ | console"
+pipe "< examples/wikipedia-population/table.html | frtarget locate ,<table, | totarget locate ,</table>, | change ,<tr,~<tr, | change ,<td,@<td, | change ,<th,@<th, | untag | htmldecode blank | join * | split ~ | zone 2.1 verify /0123456789/ | take 10 | spec fieldseparator @ field 2 1.4 right field 3 strip 7 field 4 23.12 right field 5 37.12 right field 6 50.5 right | preface strliteral /Rank  State              2025 est.   2020 census Seats/ | console"
 ```
 
 ```text
-pipe "< examples/wikipedia-population/table.html | frtarget locate ,<table, | totarget locate ,</table>, | change ,<tr,~<tr, | change ,<td,@<td, | change ,<th,@<th, | split before string ,<, | split after string ,>, | nfind < | join * | split ~ | zone 2.1 verify /0123456789/ | change /,// | spec fieldseparator @ field 3 strip 1 field 4 21.12 right field 5 35.12 right | pick word -2 < word -1 | preface strliteral /State                  2025 est.   2020 census/ | console"
+pipe "< examples/wikipedia-population/table.html | frtarget locate ,<table, | totarget locate ,</table>, | change ,<tr,~<tr, | change ,<td,@<td, | change ,<th,@<th, | untag | htmldecode blank | join * | split ~ | zone 2.1 verify /0123456789/ | change /,// | spec fieldseparator @ field 3 strip 1 field 4 21.12 right field 5 35.12 right | pick word -2 < word -1 | preface strliteral /State                  2025 est.   2020 census/ | console"
 ```
 
 ```text
-pipe "< examples/wikipedia-population/table.html | frtarget locate ,<table, | totarget locate ,</table>, | change ,<tr,~<tr, | change ,<td,@<td, | change ,<th,@<th, | split before string ,<, | split after string ,>, | nfind < | join * | split ~ | zone 2.1 verify /0123456789/ | change /,// | spec fieldseparator @ field 3 strip 1 /,/ next field 4 next /,/ next field 5 next /,/ next field 6 next | sort | preface strliteral /state,est_2025,census_2020,house_seats/ | console"
+pipe "< examples/wikipedia-population/table.html | frtarget locate ,<table, | totarget locate ,</table>, | change ,<tr,~<tr, | change ,<td,@<td, | change ,<th,@<th, | untag | htmldecode blank | join * | split ~ | zone 2.1 verify /0123456789/ | change /,// | spec fieldseparator @ field 3 strip 1 /,/ next field 4 next /,/ next field 5 next /,/ next field 6 next | sort | preface strliteral /state,est_2025,census_2020,house_seats/ | console"
 ```
 
 The output of those three is the same as the live run above. The last one

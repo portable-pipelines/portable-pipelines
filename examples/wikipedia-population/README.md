@@ -1,8 +1,9 @@
 # U.S. states by population
 
 Wikipedia publishes a table of U.S. states and territories by population.
-`HTTP` fetches that page. The stages after it keep the first table, drop the
-HTML tags, and line the columns up.
+`HTTP` fetches that page. `UNTAG` removes the markup and `HTMLDECODE` turns
+the character references into characters. The stages around those two keep
+the first table and line the columns up.
 
 Run these from the folder that contains `pipe` (the repository root, if you
 built from source). Each Windows command is one double-quoted line. The
@@ -10,7 +11,8 @@ numbers below are from 30 November 2026. Wikipedia updates the table, so a
 later run can print different counts.
 
 `table.html` in this folder is a compact copy of the first table, with the
-same cells. To reshape that file instead of fetching the page, write
+same cells. Nested links and a couple of character references stand in for
+the live markup. To reshape that file instead of fetching the page, write
 `< examples/wikipedia-population/table.html` in place of
 `http get … lines`.
 
@@ -19,13 +21,13 @@ same cells. To reshape that file instead of fetching the page, write
 Windows, from the folder that contains `pipe.exe`:
 
 ```text
-pipe "http get https://en.wikipedia.org/wiki/List_of_U.S._states_and_territories_by_population lines | frtarget locate ,<table, | totarget locate ,</table>, | change ,<tr,~<tr, | change ,<td,@<td, | change ,<th,@<th, | split before string ,<, | split after string ,>, | nfind < | join * | split ~ | zone 2.1 verify /0123456789/ | take 10 | spec fieldseparator @ field 2 1.4 right field 3 strip 7 field 4 23.12 right field 5 37.12 right field 6 50.5 right | preface strliteral /Rank  State              2025 est.   2020 census Seats/ | console"
+pipe "http get https://en.wikipedia.org/wiki/List_of_U.S._states_and_territories_by_population lines | frtarget locate ,<table, | totarget locate ,</table>, | change ,<tr,~<tr, | change ,<td,@<td, | change ,<th,@<th, | untag | htmldecode blank | join * | split ~ | zone 2.1 verify /0123456789/ | take 10 | spec fieldseparator @ field 2 1.4 right field 3 strip 7 field 4 23.12 right field 5 37.12 right field 6 50.5 right | preface strliteral /Rank  State              2025 est.   2020 census Seats/ | console"
 ```
 
 Linux and macOS:
 
 ```text
-./pipe "http get https://en.wikipedia.org/wiki/List_of_U.S._states_and_territories_by_population lines | frtarget locate ,<table, | totarget locate ,</table>, | change ,<tr,~<tr, | change ,<td,@<td, | change ,<th,@<th, | split before string ,<, | split after string ,>, | nfind < | join * | split ~ | zone 2.1 verify /0123456789/ | take 10 | spec fieldseparator @ field 2 1.4 right field 3 strip 7 field 4 23.12 right field 5 37.12 right field 6 50.5 right | preface strliteral /Rank  State              2025 est.   2020 census Seats/ | console"
+./pipe "http get https://en.wikipedia.org/wiki/List_of_U.S._states_and_territories_by_population lines | frtarget locate ,<table, | totarget locate ,</table>, | change ,<tr,~<tr, | change ,<td,@<td, | change ,<th,@<th, | untag | htmldecode blank | join * | split ~ | zone 2.1 verify /0123456789/ | take 10 | spec fieldseparator @ field 2 1.4 right field 3 strip 7 field 4 23.12 right field 5 37.12 right field 6 50.5 right | preface strliteral /Rank  State              2025 est.   2020 census Seats/ | console"
 ```
 
 Output:
@@ -58,10 +60,13 @@ The three `change` stages mark the structure of that table.
 `change ,<tr,~<tr,` puts a `~` in front of each row.
 `change ,<td,@<td,` and `change ,<th,@<th,` put an `@` in front of each cell.
 
-`split before string ,<,` starts a new record at every `<`.
-`split after string ,>,` ends a record at every `>`. Every tag is then its
-own record. `nfind <` drops every record that begins with `<`, which is every
-tag. The text of the cells remains.
+`untag` removes every tag. Nested tags such as an `<a>` around a state name
+leave only the name. The `~` and `@` marks sit in front of the tags, so they
+stay in the text.
+
+`htmldecode blank` turns character references into characters. `BLANK`
+writes a space for a non-breaking space, so `&nbsp;` becomes an ordinary
+blank.
 
 `join *` concatenates those cell texts into one record. `split ~` breaks that
 record at the row marks, so each table row is one record again.
@@ -85,13 +90,13 @@ writes the heading first, then copies the ten rows.
 Windows, from the folder that contains `pipe.exe`:
 
 ```text
-pipe "http get https://en.wikipedia.org/wiki/List_of_U.S._states_and_territories_by_population lines | frtarget locate ,<table, | totarget locate ,</table>, | change ,<tr,~<tr, | change ,<td,@<td, | change ,<th,@<th, | split before string ,<, | split after string ,>, | nfind < | join * | split ~ | zone 2.1 verify /0123456789/ | change /,// | spec fieldseparator @ field 3 strip 1 field 4 21.12 right field 5 35.12 right | pick word -2 < word -1 | preface strliteral /State                  2025 est.   2020 census/ | console"
+pipe "http get https://en.wikipedia.org/wiki/List_of_U.S._states_and_territories_by_population lines | frtarget locate ,<table, | totarget locate ,</table>, | change ,<tr,~<tr, | change ,<td,@<td, | change ,<th,@<th, | untag | htmldecode blank | join * | split ~ | zone 2.1 verify /0123456789/ | change /,// | spec fieldseparator @ field 3 strip 1 field 4 21.12 right field 5 35.12 right | pick word -2 < word -1 | preface strliteral /State                  2025 est.   2020 census/ | console"
 ```
 
 Linux and macOS:
 
 ```text
-./pipe "http get https://en.wikipedia.org/wiki/List_of_U.S._states_and_territories_by_population lines | frtarget locate ,<table, | totarget locate ,</table>, | change ,<tr,~<tr, | change ,<td,@<td, | change ,<th,@<th, | split before string ,<, | split after string ,>, | nfind < | join * | split ~ | zone 2.1 verify /0123456789/ | change /,// | spec fieldseparator @ field 3 strip 1 field 4 21.12 right field 5 35.12 right | pick word -2 < word -1 | preface strliteral /State                  2025 est.   2020 census/ | console"
+./pipe "http get https://en.wikipedia.org/wiki/List_of_U.S._states_and_territories_by_population lines | frtarget locate ,<table, | totarget locate ,</table>, | change ,<tr,~<tr, | change ,<td,@<td, | change ,<th,@<th, | untag | htmldecode blank | join * | split ~ | zone 2.1 verify /0123456789/ | change /,// | spec fieldseparator @ field 3 strip 1 field 4 21.12 right field 5 35.12 right | pick word -2 < word -1 | preface strliteral /State                  2025 est.   2020 census/ | console"
 ```
 
 Output:
@@ -107,8 +112,8 @@ West Virginia            1766147       1793716
 Hawaii                   1432820       1455271
 ```
 
-The fetch, the first table, the row and cell marks, the tag split, and the
-rank filter are the same as before.
+The fetch, the first table, the row and cell marks, `UNTAG`, `HTMLDECODE`,
+and the rank filter are the same as before.
 
 `change /,//` removes commas from the numbers.
 
@@ -127,13 +132,13 @@ the heading first.
 Windows, from the folder that contains `pipe.exe`:
 
 ```text
-pipe "http get https://en.wikipedia.org/wiki/List_of_U.S._states_and_territories_by_population lines | frtarget locate ,<table, | totarget locate ,</table>, | change ,<tr,~<tr, | change ,<td,@<td, | change ,<th,@<th, | split before string ,<, | split after string ,>, | nfind < | join * | split ~ | zone 2.1 verify /0123456789/ | change /,// | spec fieldseparator @ field 3 strip 1 /,/ next field 4 next /,/ next field 5 next /,/ next field 6 next | sort | preface strliteral /state,est_2025,census_2020,house_seats/ | > states.csv"
+pipe "http get https://en.wikipedia.org/wiki/List_of_U.S._states_and_territories_by_population lines | frtarget locate ,<table, | totarget locate ,</table>, | change ,<tr,~<tr, | change ,<td,@<td, | change ,<th,@<th, | untag | htmldecode blank | join * | split ~ | zone 2.1 verify /0123456789/ | change /,// | spec fieldseparator @ field 3 strip 1 /,/ next field 4 next /,/ next field 5 next /,/ next field 6 next | sort | preface strliteral /state,est_2025,census_2020,house_seats/ | > states.csv"
 ```
 
 Linux and macOS:
 
 ```text
-./pipe "http get https://en.wikipedia.org/wiki/List_of_U.S._states_and_territories_by_population lines | frtarget locate ,<table, | totarget locate ,</table>, | change ,<tr,~<tr, | change ,<td,@<td, | change ,<th,@<th, | split before string ,<, | split after string ,>, | nfind < | join * | split ~ | zone 2.1 verify /0123456789/ | change /,// | spec fieldseparator @ field 3 strip 1 /,/ next field 4 next /,/ next field 5 next /,/ next field 6 next | sort | preface strliteral /state,est_2025,census_2020,house_seats/ | > states.csv"
+./pipe "http get https://en.wikipedia.org/wiki/List_of_U.S._states_and_territories_by_population lines | frtarget locate ,<table, | totarget locate ,</table>, | change ,<tr,~<tr, | change ,<td,@<td, | change ,<th,@<th, | untag | htmldecode blank | join * | split ~ | zone 2.1 verify /0123456789/ | change /,// | spec fieldseparator @ field 3 strip 1 /,/ next field 4 next /,/ next field 5 next /,/ next field 6 next | sort | preface strliteral /state,est_2025,census_2020,house_seats/ | > states.csv"
 ```
 
 The fetch through the rank filter is the same as before.

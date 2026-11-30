@@ -113,16 +113,13 @@ Oslo Norway
 
 `HTTP GET` with `LINES` writes each line of the page as a record. `UNTAG`
 removes the markup. `HTMLDECODE` turns the character references into
-characters. `LOCATE` keeps the records that mention United States, and `TAKE`
-keeps the first three of those:
+characters. The U.S. states-by-population walkthrough uses those stages
+to turn Wikipedia’s first table into a ranked list:
 
-```text
-pipe "http get https://en.wikipedia.org/wiki/List_of_countries_and_dependencies_by_population lines | untag | htmldecode | locate /United States/ | take 3 | console"
-```
+[examples/wikipedia-population/README.md](../examples/wikipedia-population/README.md)
 
-The live page changes, so the records you get match the page as it is now.
-This command talks to the network; the other examples on this page read files
-in `examples`.
+The walkthrough fetches a live page. The other examples on this page
+read files in `examples`.
 
 ## HTMLDECODE
 

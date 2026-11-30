@@ -39,8 +39,9 @@ Added:
   store). User page: [docs/outside-world.md](docs/outside-world.md).
   Design: [docs/design/outside-world-stages.md](docs/design/outside-world-stages.md).
 - Wikipedia population example: `HTTP GET … LINES` fetches the
-  states-by-population table, and ordinary stages keep the first table,
-  drop the tags, and line the columns up.
+  states-by-population table. `UNTAG` and `HTMLDECODE` strip the markup
+  and character references, and the rest of the pipe keeps the first
+  table and lines the columns up.
   [examples/wikipedia-population/](examples/wikipedia-population/README.md).
 - Workspace `rust-version` is 1.85 (ureq 3 needs it).
   `rust-toolchain.toml` stays on plain `stable`.

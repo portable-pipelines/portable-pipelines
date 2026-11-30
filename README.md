@@ -210,6 +210,38 @@ Interpreter discovery (first hit wins): `PIPE_PYTHON`, then `py -3` on Windows, 
 py -m pip install truststore
 ```
 
+## An HTML table from Wikipedia
+
+Wikipedia publishes a table of U.S. states and territories by population.
+`HTTP` fetches the page. `UNTAG` removes the markup and `HTMLDECODE` turns
+the character references into characters. The rest of the pipe keeps the
+first table and prints the ten largest states.
+
+Windows, from the folder that contains `pipe.exe`:
+
+```text
+pipe "http get https://en.wikipedia.org/wiki/List_of_U.S._states_and_territories_by_population lines | frtarget locate ,<table, | totarget locate ,</table>, | change ,<tr,~<tr, | change ,<td,@<td, | change ,<th,@<th, | untag | htmldecode blank | join * | split ~ | zone 2.1 verify /0123456789/ | take 10 | spec fieldseparator @ field 2 1.4 right field 3 strip 7 field 4 23.12 right field 5 37.12 right field 6 50.5 right | preface strliteral /Rank  State              2025 est.   2020 census Seats/ | console"
+```
+
+```text
+Rank  State              2025 est.   2020 census Seats
+   1  California        39,355,309    39,538,223    52
+   2  Texas             31,709,821    29,145,505    38
+   3  Florida           23,462,518    21,538,187    28
+   4  New York          20,002,427    20,201,249    26
+   5  Pennsylvania      13,059,432    13,002,700    17
+   6  Illinois          12,719,141    12,812,508    17
+   7  Ohio              11,900,510    11,799,448    15
+   8  Georgia           11,302,748    10,711,908    14
+   9  North Carolina    11,197,968    10,439,388    14
+  10  Michigan          10,127,884    10,077,331    13
+```
+
+The numbers are from 30 November 2026. Wikipedia updates the table, so a
+later run can print different counts. The full walkthrough, two more
+pipes, and a compact table you can read without a network are in
+[examples/wikipedia-population/README.md](examples/wikipedia-population/README.md).
+
 ## Workspace layout
 
 | Crate | Role |

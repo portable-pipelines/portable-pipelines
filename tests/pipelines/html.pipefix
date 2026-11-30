@@ -57,5 +57,5 @@ literal x | untag space | hole
 => error: unrecognized operand
 
 %% wikipedia-style-pipe-parses
-http get https://en.wikipedia.org/wiki/List_of_countries_and_dependencies_by_population lines | untag | htmldecode | console
-skip: fetches a URL; not an offline record assertion
+http get https://en.wikipedia.org/wiki/List_of_U.S._states_and_territories_by_population lines | untag | htmldecode blank | console
+skip: fetches a URL; runnable case is wikipedia-population-top10
