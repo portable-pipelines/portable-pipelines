@@ -167,12 +167,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "anyhow"
-version = "1.0.104"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
-
-[[package]]
 name = "arboard"
 version = "3.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2407,7 +2401,6 @@ checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
 name = "pipe-cli"
 version = "0.3.4"
 dependencies = [
- "anyhow",
  "pipe-core",
  "pipe-parser",
  "pipe-python",
@@ -2427,6 +2420,7 @@ dependencies = [
 name = "pipe-gui"
 version = "0.3.4"
 dependencies = [
+ "accesskit_consumer",
  "eframe",
  "egui",
  "egui_dock",

@@ -1,7 +1,31 @@
 //! Window renderer choice: wgpu first (DX12/Vulkan/Metal/GL), glow as fallback.
 
+use std::cell::Cell;
+
 use crate::app::{GuiApp, LaunchCfg};
 use crate::report_error;
+
+thread_local! {
+    static WINDOW_STARTED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Call from the first `App::update` once the native window is painting.
+pub fn mark_window_started() {
+    WINDOW_STARTED.with(|c| c.set(true));
+}
+
+fn window_started() -> bool {
+    WINDOW_STARTED.with(|c| c.get())
+}
+
+fn clear_window_started() {
+    WINDOW_STARTED.with(|c| c.set(false));
+}
+
+/// Auto may try the next backend only when this attempt never opened a window.
+pub fn should_fallback_to_next_renderer(started: bool) -> bool {
+    !started
+}
 
 /// How `pipe-gui` should pick an `eframe` backend.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -123,7 +147,9 @@ fn panic_message(payload: Box<dyn std::any::Any + Send>) -> String {
 fn try_run(renderer: eframe::Renderer, cfg: LaunchCfg) -> Result<(), String> {
     // wgpu 25 panics (does not return Err) when no backend feature is compiled
     // in, and some driver failures abort the same way. Catch that so Auto can
-    // still try glow.
+    // still try glow. A panic after the window is open is not a startup
+    // failure: surface it once instead of relaunching with the next backend.
+    clear_window_started();
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         eframe::run_native(
             "Portable Pipelines",
@@ -133,7 +159,12 @@ fn try_run(renderer: eframe::Renderer, cfg: LaunchCfg) -> Result<(), String> {
     })) {
         Ok(Ok(())) => Ok(()),
         Ok(Err(e)) => Err(e.to_string()),
-        Err(payload) => Err(panic_message(payload)),
+        Err(payload) => {
+            if window_started() {
+                std::panic::resume_unwind(payload);
+            }
+            Err(panic_message(payload))
+        }
     }
 }
 
@@ -201,6 +232,9 @@ pub fn run_gui(cfg: LaunchCfg, choice: GuiRenderer) -> Result<(), String> {
         match try_run(backend, cfg.clone()) {
             Ok(()) => return Ok(()),
             Err(msg) => {
+                if !should_fallback_to_next_renderer(window_started()) {
+                    return Err(msg);
+                }
                 if let Some(next) = backends.get(i + 1).copied() {
                     report_error(&fallback_notice(backend, &msg, next));
                 }
@@ -272,6 +306,30 @@ mod tests {
             "No wgpu backend feature that is implemented for the target platform was enabled.",
         ));
         assert!(msg.contains("No wgpu backend feature"), "{msg}");
+    }
+
+    #[test]
+    fn auto_falls_back_only_before_the_window_opens() {
+        assert!(
+            should_fallback_to_next_renderer(false),
+            "init failure may try the next backend"
+        );
+        assert!(
+            !should_fallback_to_next_renderer(true),
+            "a panic after startup must not relaunch"
+        );
+    }
+
+    #[test]
+    fn runtime_panic_is_not_a_startup_message() {
+        let msg = panic_message(Box::new("called `Option::unwrap()` on a `None` value"));
+        assert!(msg.contains("unwrap"), "{msg}");
+        let notice = fallback_notice(eframe::Renderer::Wgpu, &msg, eframe::Renderer::Glow);
+        assert!(notice.contains("could not start"), "{notice}");
+        assert!(
+            !should_fallback_to_next_renderer(true),
+            "that unwrap is a runtime panic, not a wgpu start failure"
+        );
     }
 
     #[test]

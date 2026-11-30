@@ -3,6 +3,8 @@
 //! The window talks to a dedicated worker thread that owns `DebugSession`.
 //! Opening a file or drawing the graph does not run the pipeline.
 
+#[cfg(test)]
+mod accesskit_layout;
 pub mod app;
 pub mod dock;
 pub mod document;

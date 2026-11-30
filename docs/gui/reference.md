@@ -98,8 +98,8 @@ group, or off the window to float it. Drag the splitters between panes
 to resize them. The graph cannot be closed. Close any other pane with
 its tab close button, or uncheck it under **View**. **View** lists
 every pane; check a closed pane to open it again. **View → Reset
-layout** restores the default arrangement, pins every pane, and
-clears auto-hide.
+layout** restores the default arrangement on the next frame, pins
+every pane, and clears auto-hide.
 
 Right-click a tab and choose **Unpin (auto-hide)** to collapse that
 pane to a labelled strip on the nearest edge. Click or hover the
