@@ -27,6 +27,10 @@ Added:
   `pipe-net` crate (ureq 3, rustls with ring, operating-system trust
   store). User page: [docs/outside-world.md](docs/outside-world.md).
   Design: [docs/design/outside-world-stages.md](docs/design/outside-world-stages.md).
+- Wikipedia population example: `HTTP GET … LINES` fetches the
+  states-by-population table, and ordinary stages keep the first table,
+  drop the tags, and line the columns up.
+  [examples/wikipedia-population/](examples/wikipedia-population/README.md).
 - Workspace `rust-version` is 1.85 (ureq 3 needs it).
   `rust-toolchain.toml` stays on plain `stable`.
 - **My REXX and Python stages** in the Palette lists `.rexx`, `.rex`,

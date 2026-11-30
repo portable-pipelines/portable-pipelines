@@ -119,3 +119,18 @@ creates go to `created.jsonl`. Failures go to `failed.jsonl`.
 set HELPDESK_TOKEN=paste-the-token-here
 pipe "(end ?) < examples\tickets.jsonl | h: http post https://helpdesk.example.com/api/tickets json bearer env HELPDESK_TOKEN retry 2 | > created.jsonl ? h: | > failed.jsonl"
 ```
+
+## An HTML table from Wikipedia
+
+`HTTP GET` with `LINES` fetches a page one HTML line per record. The
+Wikipedia states-by-population example keeps the first table, drops the
+tags, and prints the ten largest states:
+
+```text
+pipe "http get https://en.wikipedia.org/wiki/List_of_U.S._states_and_territories_by_population lines | frtarget locate ,<table, | totarget locate ,</table>, | change ,<tr,~<tr, | change ,<td,@<td, | change ,<th,@<th, | split before string ,<, | split after string ,>, | nfind < | join * | split ~ | zone 2.1 verify /0123456789/ | take 10 | spec fieldseparator @ field 2 1.4 right field 3 strip 7 field 4 23.12 right field 5 37.12 right field 6 50.5 right | preface strliteral /Rank  State              2025 est.   2020 census Seats/ | console"
+```
+
+The walkthrough, two more pipes (states that lost people, and all fifty
+sorted to `states.csv`), and a compact table you can read without a
+network are in
+[examples/wikipedia-population/README.md](../examples/wikipedia-population/README.md).

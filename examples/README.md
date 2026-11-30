@@ -116,6 +116,7 @@ The JUXTAPOSE example shows how to add the owning USER to each MDISK line. STRFI
 - `update-*.txt`: sample files for the UPDATE stage
 - `showcase/`: ASA print report to JSON Lines
 - `marina/`: Cedar Cove harbor, four CSV tables to nested documents and back
+- `wikipedia-population/`: fetch Wikipedia’s states-by-population table with `HTTP` and reshape it with ordinary stages
 
 ## Live CALLPIPE from a Regina stage
 

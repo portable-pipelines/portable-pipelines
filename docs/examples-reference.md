@@ -6589,6 +6589,78 @@ What each stage does:
 - `ctltotal.rexx` adds the details and compares them to the printed TOTAL
   (`EXIT 8` on mismatch).
 
+## An HTML table from Wikipedia
+
+Wikipedia publishes a table of U.S. states and territories by population.
+`HTTP GET` with `LINES` fetches that page one HTML line per record. Ordinary
+stages keep the first table, drop the tags, and line the columns up. The
+walkthrough is
+[examples/wikipedia-population/README.md](../examples/wikipedia-population/README.md).
+
+Needs a network. The numbers below are from 30 November 2026. Wikipedia
+updates the table, so a later run can print different counts.
+
+```text
+pipe "http get https://en.wikipedia.org/wiki/List_of_U.S._states_and_territories_by_population lines | frtarget locate ,<table, | totarget locate ,</table>, | change ,<tr,~<tr, | change ,<td,@<td, | change ,<th,@<th, | split before string ,<, | split after string ,>, | nfind < | join * | split ~ | zone 2.1 verify /0123456789/ | take 10 | spec fieldseparator @ field 2 1.4 right field 3 strip 7 field 4 23.12 right field 5 37.12 right field 6 50.5 right | preface strliteral /Rank  State              2025 est.   2020 census Seats/ | console"
+```
+
+Output:
+
+```text
+Rank  State              2025 est.   2020 census Seats
+   1  California        39,355,309    39,538,223    52
+   2  Texas             31,709,821    29,145,505    38
+   3  Florida           23,462,518    21,538,187    28
+   4  New York          20,002,427    20,201,249    26
+   5  Pennsylvania      13,059,432    13,002,700    17
+   6  Illinois          12,719,141    12,812,508    17
+   7  Ohio              11,900,510    11,799,448    15
+   8  Georgia           11,302,748    10,711,908    14
+   9  North Carolina    11,197,968    10,439,388    14
+  10  Michigan          10,127,884    10,077,331    13
+```
+
+```text
+pipe "http get https://en.wikipedia.org/wiki/List_of_U.S._states_and_territories_by_population lines | frtarget locate ,<table, | totarget locate ,</table>, | change ,<tr,~<tr, | change ,<td,@<td, | change ,<th,@<th, | split before string ,<, | split after string ,>, | nfind < | join * | split ~ | zone 2.1 verify /0123456789/ | change /,// | spec fieldseparator @ field 3 strip 1 field 4 21.12 right field 5 35.12 right | pick word -2 < word -1 | preface strliteral /State                  2025 est.   2020 census/ | console"
+```
+
+Output:
+
+```text
+State                  2025 est.   2020 census
+California              39355309      39538223
+New York                20002427      20201249
+Illinois                12719141      12812508
+Louisiana                4618789       4657757
+Mississippi              2954160       2961279
+West Virginia            1766147       1793716
+Hawaii                   1432820       1455271
+```
+
+```text
+pipe "http get https://en.wikipedia.org/wiki/List_of_U.S._states_and_territories_by_population lines | frtarget locate ,<table, | totarget locate ,</table>, | change ,<tr,~<tr, | change ,<td,@<td, | change ,<th,@<th, | split before string ,<, | split after string ,>, | nfind < | join * | split ~ | zone 2.1 verify /0123456789/ | change /,// | spec fieldseparator @ field 3 strip 1 /,/ next field 4 next /,/ next field 5 next /,/ next field 6 next | sort | preface strliteral /state,est_2025,census_2020,house_seats/ | > states.csv"
+```
+
+Output: *(writes `states.csv` in the current directory)*
+
+The same reshape, reading the compact table in
+`examples/wikipedia-population/table.html`:
+
+```text
+pipe "< examples/wikipedia-population/table.html | frtarget locate ,<table, | totarget locate ,</table>, | change ,<tr,~<tr, | change ,<td,@<td, | change ,<th,@<th, | split before string ,<, | split after string ,>, | nfind < | join * | split ~ | zone 2.1 verify /0123456789/ | take 10 | spec fieldseparator @ field 2 1.4 right field 3 strip 7 field 4 23.12 right field 5 37.12 right field 6 50.5 right | preface strliteral /Rank  State              2025 est.   2020 census Seats/ | console"
+```
+
+```text
+pipe "< examples/wikipedia-population/table.html | frtarget locate ,<table, | totarget locate ,</table>, | change ,<tr,~<tr, | change ,<td,@<td, | change ,<th,@<th, | split before string ,<, | split after string ,>, | nfind < | join * | split ~ | zone 2.1 verify /0123456789/ | change /,// | spec fieldseparator @ field 3 strip 1 field 4 21.12 right field 5 35.12 right | pick word -2 < word -1 | preface strliteral /State                  2025 est.   2020 census/ | console"
+```
+
+```text
+pipe "< examples/wikipedia-population/table.html | frtarget locate ,<table, | totarget locate ,</table>, | change ,<tr,~<tr, | change ,<td,@<td, | change ,<th,@<th, | split before string ,<, | split after string ,>, | nfind < | join * | split ~ | zone 2.1 verify /0123456789/ | change /,// | spec fieldseparator @ field 3 strip 1 /,/ next field 4 next /,/ next field 5 next /,/ next field 6 next | sort | preface strliteral /state,est_2025,census_2020,house_seats/ | console"
+```
+
+The output of those three is the same as the live run above. The last one
+prints the CSV records; the live command writes `states.csv`.
+
 ## JSON and CSV
 
 A record may be one JSON object. A dollar sign followed by a field name,
