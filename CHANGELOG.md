@@ -7,11 +7,26 @@ workspace version in `Cargo.toml`.
 
 The GUI lists your own REXX and Python stages under **My REXX and
 Python stages**. Panes can be resized, docked, floated, auto-hidden,
-closed, and reopened, and the arrangement is remembered. How `pipe`
-parses and runs a specification is unchanged.
+closed, and reopened, and the arrangement is remembered. A new `HTTP`
+stage makes web requests from a pipeline. The workspace Rust version
+is 1.85.
 
 Added:
 
+- **HTTP** stage, behind the `http` cargo feature (on by default, and
+  included in release archives and in pipe-gui). As the first stage it
+  makes one request to the url. Later in a pipeline it makes one request
+  per input record. `{$field}` in the url is replaced by that field,
+  URL-encoded. Primary output gets OK replies (2xx plus `OK` codes).
+  Secondary output gets one JSON record per failure; when it is not
+  connected, the first failure fails the stage. Secrets come from
+  `HEADER key ENV variable` and `BEARER ENV variable`. `DELETE` needs
+  the `WRITE` keyword. Shared client, worker, and secrets live in the
+  `pipe-net` crate (ureq 3, rustls with ring, operating-system trust
+  store). User page: [docs/outside-world.md](docs/outside-world.md).
+  Design: [docs/design/outside-world-stages.md](docs/design/outside-world-stages.md).
+- Workspace `rust-version` is 1.85 (ureq 3 needs it).
+  `rust-toolchain.toml` stays on plain `stable`.
 - **My REXX and Python stages** in the Palette lists `.rexx`, `.rex`,
   and `.py` files from a scripts folder (default `%USERPROFILE%/pipes`
   on Windows, `~/pipes` on macOS and Linux). **Change folder**

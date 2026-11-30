@@ -1,0 +1,76 @@
+# Outside-world stages
+
+**Audience:** people extending Portable Pipelines with stages that call the
+network
+
+User-facing reference for `HTTP`: [`../outside-world.md`](../outside-world.md).
+Listed under Additional stages in [`../STATUS.md`](../STATUS.md).
+
+This note covers the shared network layer and the rules every outside-world
+stage follows. `HTTP` is the first stage on that layer. `mcp` and `llm` will
+use the same client.
+
+## Worker thread
+
+Stages run as coroutines on one dispatcher thread. A blocking HTTP call on
+that thread would freeze every other stage, the GUI Stop button, and
+PIPESTOP.
+
+`pipe-net` holds a `Worker`: a pool of blocking threads, a request channel,
+and a result channel. The stage submits work, then polls `try_recv` and parks
+with `StageCtx::wait_until` until a result arrives. That wait is a short
+deadline, so other stages keep running and the GUI does not treat HTTP as a
+Python or REXX helper.
+
+`PARALLEL n` is the size of the pool. Results are tagged with a sequence
+number so the stage can write them in input order. While the GUI is stepping,
+`StageCtx::debug_stepping` is true and the stage treats `PARALLEL` as 1, so
+each request lines up with a step. Stop and PIPESTOP set a cancel flag; the
+leftover threads finish when the current ureq timeout expires.
+
+## Secrets
+
+Tokens come from environment variables (`HEADER key ENV variable` and
+`BEARER ENV variable`). The value is read when the request is sent. A
+`Secret` type never prints the value: `Debug` and `Display` show `***`.
+
+A literal value for `Authorization`, `Cookie`, `Proxy-Authorization`, or a
+header whose name contains `key`, `token`, or `secret` is an operand error
+that points at `HEADER key ENV variable`.
+
+A `Redactor` remembers the values that were read and replaces them with
+`***` in messages, trace lines, `ENVELOPE` headers, error text, and record
+bytes the GUI Records pane would show.
+
+`HTTPS_PROXY` and `NO_PROXY` are read when the HTTP client is built.
+
+## Secondary output
+
+Primary output carries successful replies. The secondary output carries one
+JSON object per failure, with the input record, the URL, the status, and an
+error string. When that stream is not connected, the first failure calls
+`ctx.fail` with a message that includes the stage position, the same way
+GETFILES does for a missing file.
+
+## Feature flags
+
+| Flag | Default | What it includes |
+|---|---|---|
+| `http` | on | `pipe-net` and the `HTTP` stage, in `pipe-stages`, `pipe-cli`, and `pipe-gui` |
+
+Release archives and `pipe-gui` ship with `http` on. A build can leave it out
+with `--no-default-features`.
+
+## TLS
+
+The client is ureq 3 with rustls and the ring cryptography provider. There is
+no OpenSSL. Trust roots come from the operating system through
+`rustls-platform-verifier`, so a machine that inspects HTTPS (a corporate TLS
+proxy) can still complete requests. On a target where that verifier is not
+available, the Mozilla list from `webpki-roots` is used instead.
+
+## Tests
+
+An in-process mock server on `127.0.0.1` (a `TcpListener` on a thread) serves
+canned answers. Rust tests drive pipelines against it. CI never opens a
+connection to the public internet.

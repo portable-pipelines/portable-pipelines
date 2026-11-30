@@ -9,6 +9,7 @@ archives (IBM PDFs under `reference/` stay out of the zip).
   walkthroughs, reference, glossary, FAQ.
 - [JSON rows and CSV](json-and-fields.md) — named fields, `$amount`,
   CSV in and out.
+- [Talking to the outside world](outside-world.md) — the `HTTP` stage.
 - [What works today](STATUS.md) — built-in stages against the Author’s
   Edition catalog.
 - [Pipeline examples](examples-reference.md) — harvested `pipe "…"`
@@ -37,6 +38,7 @@ archives (IBM PDFs under `reference/` stay out of the zip).
 ## Design notes
 
 - [JSON rows](design/json-rows.md)
+- [Outside-world stages](design/outside-world-stages.md)
 - [Python stages](design/python-stages.md)
 - [REXX variable pool](design/rexx-variable-pool.md)
 - [Named stream identifiers](design/named-stream-identifiers.md)

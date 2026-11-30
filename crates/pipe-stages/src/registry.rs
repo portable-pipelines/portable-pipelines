@@ -265,4 +265,6 @@ pub fn register_builtins(r: &mut StageRegistry) {
     // Portable extensions (not IBM Appendix A / Chapter 19). Experimental.
     r.register("JSON", |a| builtins::json(a));
     r.register("CSV", |a| builtins::csv(a));
+    #[cfg(feature = "http")]
+    r.register("HTTP", |a| builtins::http(a));
 }

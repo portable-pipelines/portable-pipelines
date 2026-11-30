@@ -2285,6 +2285,12 @@ pub fn csv(args: Vec<String>) -> Box<dyn FnOnce(&mut StageCtx)> {
     crate::csv_stage::csv(args)
 }
 
+/// HTTP — portable stage. One request as the first stage, or one per input record.
+#[cfg(feature = "http")]
+pub fn http(args: Vec<String>) -> Box<dyn FnOnce(&mut StageCtx)> {
+    crate::http_stage::http(args)
+}
+
 /// Test helper: pin DELAY's local time-since-midnight.
 pub use crate::delay::{set_test_civil_now_since_midnight, with_civil_now_since_midnight};
 /// Test helper: empty the process-wide INSTORE table.
