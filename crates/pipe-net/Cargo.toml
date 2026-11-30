@@ -1,0 +1,21 @@
+[package]
+name = "pipe-net"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Blocking HTTP client, worker pool, and secrets for Portable Pipelines"
+repository.workspace = true
+homepage.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[features]
+default = []
+mock-server = []
+
+[dependencies]
+ureq = { version = "3", default-features = false, features = [
+    "rustls",
+    "gzip",
+    "platform-verifier",
+] }

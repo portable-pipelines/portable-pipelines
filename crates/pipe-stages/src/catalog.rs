@@ -79,6 +79,8 @@ const LOOKUP_IN: &[(u32, &str)] = &[(0, "input"), (1, "table")];
 const LOOKUP_OUT: &[(u32, &str)] = &[(0, "found"), (1, "not found"), (2, "extra")];
 const MASTER_UPD: &[(u32, &str)] = &[(0, "master"), (1, "log")];
 const FOUND_MISS: &[(u32, &str)] = &[(0, "ok"), (1, "other")];
+#[cfg(feature = "http")]
+const HTTP_OUT: &[(u32, &str)] = &[(0, "ok"), (1, "failed")];
 const THREE_OUT: &[(u32, &str)] = &[(0, "first"), (1, "second"), (2, "third")];
 const TABLE_IN: &[(u32, &str)] = &[(0, "primary"), (1, "other")];
 
@@ -1887,6 +1889,19 @@ const CATALOG: &[StageCatalogEntry] = &[
         NONE,
         NONE,
     ),
+    #[cfg(feature = "http")]
+    entry(
+        "HTTP",
+        PaletteGroup::DeviceDrivers,
+        0,
+        Some(1),
+        1,
+        Some(2),
+        "HTTP [GET|POST|PUT|PATCH|DELETE|HEAD] [url] [BODY RECORD | BODY $field] [JSON] [INTO $field | ENVELOPE | LINES] [HEADER key value | HEADER key ENV variable]... [BEARER ENV variable] [OK codes] [TIMEOUT seconds] [RETRY n] [PARALLEL n] [LIMIT n] [WRITE]",
+        "Sends an HTTP request for the url, or one request per input record. Successful replies go to the primary output. Failures go to the secondary output when it is connected.",
+        NONE,
+        HTTP_OUT,
+    ),
     entry(
         "JSON",
         PaletteGroup::FiltersAndReformatting,
@@ -2039,6 +2054,18 @@ mod tests {
         assert!(catalog_lookup("upper.py", &reg).is_none());
         assert!(catalog_lookup("REXX", &reg).is_none());
         assert!(is_language_stage_verb("script.rexx"));
+    }
+
+    #[cfg(feature = "http")]
+    #[test]
+    fn http_is_device_driver_with_ok_failed() {
+        let e = catalog_entry("HTTP").unwrap();
+        assert_eq!(e.group, PaletteGroup::DeviceDrivers);
+        assert_eq!(e.inputs.min, 0);
+        assert_eq!(e.inputs.max, Some(1));
+        assert_eq!(e.outputs.max, Some(2));
+        assert_eq!(default_stream_word(e, true, 0), Some("ok"));
+        assert_eq!(default_stream_word(e, true, 1), Some("failed"));
     }
 
     #[test]

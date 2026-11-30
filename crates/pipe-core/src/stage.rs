@@ -935,6 +935,15 @@ impl StageCtx {
         }
     }
 
+    /// True while a debug session is stepping one record (GUI Step).
+    ///
+    /// Network stages drop `PARALLEL` to 1 so each request lines up with a step.
+    pub fn debug_stepping(&self) -> bool {
+        self.shared.borrow().debug.as_ref().is_some_and(|d| {
+            matches!(d.borrow().policy, crate::debug::DebugPolicy::Step)
+        })
+    }
+
     /// Yield while an out-of-process helper has not sent its next command.
     ///
     /// The stage counts as waiting on I/O so `pick_next` does not busy-spin.

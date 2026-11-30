@@ -25,7 +25,7 @@ The same marks are used in headings, summary tables, glance tables, and the deta
 | ✍️ | Writing your own | A REXX or Python program you write and name in the pipeline. |
 | 💡 | Ideas | A wish-list extension beyond the IBM catalog. Not a plan. |
 
-Of those 254 catalog entries, plus the z/VM 6.1 FILE* and CRC names, **128** built-in programs work here today (✅ and 🟡 together). That is the IBM catalog count (primary names, documented synonyms excluded). Two more stages, [JSON](#s-json) and [CSV](#s-csv), sit beside that catalog. **137** programs that depend on CMS, z/VM, or other mainframe facilities are ⛔ not planned. Nested CALLPIPE now streams for live callers, with limits noted under [CALLPIPE](#rexx-commands).
+Of those 254 catalog entries, plus the z/VM 6.1 FILE* and CRC names, **128** built-in programs work here today (✅ and 🟡 together). That is the IBM catalog count (primary names, documented synonyms excluded). Three more stages, [JSON](#s-json), [CSV](#s-csv), and [HTTP](#s-http), sit beside that catalog. **137** programs that depend on CMS, z/VM, or other mainframe facilities are ⛔ not planned. Nested CALLPIPE now streams for live callers, with limits noted under [CALLPIPE](#rexx-commands).
 
 User-written REXX and Python stages sit beside that catalog; they are not extra IBM built-ins. REXX pipeline commands are counted separately: **23** are ✅ complete, **3** are 🟡 limited, and **0** are 📅 still to come.
 
@@ -36,7 +36,7 @@ User-written REXX and Python stages sit beside that catalog; they are not extra 
 | ✅ Works | part of the 128 | Behaves as the Author's Edition describes. |
 | 🟡 Works, with limits | part of the 128 | Present and useful. Each detailed row names what is still missing. |
 | ✅ and 🟡 together | **128** | IBM catalog primary names you can run today. |
-| Additional stages | **2** | [JSON](#s-json) and [CSV](#s-csv), beside the IBM catalog. |
+| Additional stages | **3** | [JSON](#s-json), [CSV](#s-csv), and [HTTP](#s-http), beside the IBM catalog. |
 | 📅 Planned | multi-stream Python | Coming. Nothing in that section runs today. |
 | ⛔ Not planned | **137** programs, shown as **16** families | Mainframe-only. This port will not implement them. |
 | ✍️ REXX pipeline commands | **23** ✅, **3** 🟡, **0** 📅 | Commands inside a REXX stage. Counted separately from the 254. |
@@ -109,7 +109,7 @@ Also planned: 📅 [multi-stream Python](#python-multistream). Streaming CALLPIP
 
 User-written programs: ✍️ [REXX stages](#rexx-stages), ✍️ [Python stages](#python-stages).
 
-Additional stages: [JSON](#s-json), [CSV](#s-csv).
+Additional stages: [JSON](#s-json), [CSV](#s-csv), [HTTP](#s-http).
 
 ⛔ Mainframe-only families (137 programs, not listed one by one):
 
@@ -476,6 +476,7 @@ A record may be one JSON object, so you can name a field instead of a column. Ar
 |---|---|---|
 | <a id="s-json"></a>JSON | `ADD $total = expr`, `SET`, `DELETE`, `KEEP`, `GET`, `SPLIT $books [KEEP]`, `COLLECT $books`, `ARRAY`, `OBJECTS`. Arithmetic on numeric fields (`$qty * $amount`), string `+` / `||` concat. | Input must be one JSON object except `ARRAY`, which expands a top-level JSON array, and `OBJECTS`, which splits consecutive JSON objects. Non-object input is a clear error. |
 | <a id="s-csv"></a>CSV | Reader: header row first, one JSON object per later row. `STRINGS` keeps every field as a string. `WRITE` turns JSON objects back into CSV. | RFC 4180 quoting. Number rule: optional sign, `0` or `[1-9][0-9]*`, optional fraction, optional exponent. `007` stays a string. |
+| <a id="s-http"></a>HTTP | `GET`/`POST`/`PUT`/`PATCH`/`DELETE`/`HEAD` plus a url, `JSON`, `INTO $field`, `ENVELOPE`, `LINES`, `HEADER`/`BEARER ENV`, `OK`, `TIMEOUT`, `RETRY`, `PARALLEL`, `LIMIT`. `DELETE` needs `WRITE`. | One request as the first stage, or one per input record. Primary: OK replies. Secondary: failures. Secrets from environment variables. User page: [outside-world.md](outside-world.md). |
 
 `$qty`, `$a.b`, and `$books.0.title` (dot plus a 0-based integer; `$books[0].title` is also accepted) are one more kind of input range. A numeric segment is an array index on an array and an object key on an object. Negative indexes count from the end. SPEC inserts the field as plain text. PICK compares JSON numbers as numbers and JSON strings as strings (`!=` / `!==` are portable not-equal spellings). A numeric operator on text is an error that names the string operator to use. A missing field is empty in SPEC and fails the PICK comparison (the record is not selected). Stages that read a `$field` warn once when the record does not have it (`LOOKUP (stage 3): field $owner_i not found…`); the extract is still empty, so existing pipes keep succeeding. SORT orders by `$field`. LOCATE and NLOCATE search in `$field`. CHANGE substitutes in `$field`. COLLATE and LOOKUP match streams on `$field`. Missing and non-object rules match SPEC and PICK. A non-object record with `$qty` is an error in SPEC, PICK, SORT, LOCATE, NLOCATE, CHANGE, COLLATE, and LOOKUP. JSON ADD quoted strings use `"!"` (or `'...'`); `/` after a value is division. After `+`, `/!/` is also a string. After `csv strings`, `*` `/` `-` on a string are an error. GET and SPLIT missing-field messages echo the operand you wrote. You can still use column ranges on COLLATE and LOOKUP.
 
@@ -516,7 +517,7 @@ Many of these can already be approximated today with a ✍️ Python stage: a sm
 
 ### Network and cloud
 
-- **HTTP and REST.** GET or POST records to an ordinary host HTTP API and write the response as records. (IBM TCP and UDP stages are ⛔ not planned. This would be a host HTTP client, not those programs.)
+- **HTTP and REST.** `HTTP` is in [Additional stages](#additional-stages). Still open: streaming request bodies and cloud sign-in on the same stage.
 - **Cloud object storage.** Read and write objects in S3 or Azure Blob Storage.
 - **Clipboard.** Read the host clipboard as records, or write records onto it.
 

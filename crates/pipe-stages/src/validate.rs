@@ -52,6 +52,8 @@ pub fn check_stage_operands(verb: &str, raw: &str) -> Option<Result<(), String>>
         "CONSOLE" | "TERMINAL" => Some(check_console(&args)),
         "SPEC" | "SPECS" => Some(check_spec(&args)),
         name if FILE_VERBS.contains(&name) => Some(file_path(&args, name).map(|_| ())),
+        #[cfg(feature = "http")]
+        "HTTP" => Some(crate::http_stage::check_http(&args)),
         _ => None,
     }
 }
@@ -128,6 +130,25 @@ mod tests {
         err_contains("<", "", "path is required");
         err_contains("DISK", "", "path is required");
         err_contains(">", "", "path is required");
+    }
+
+    #[cfg(feature = "http")]
+    #[test]
+    fn http_operands() {
+        ok("HTTP", "get https://example.com/");
+        ok("HTTP", "GET https://example.com/ json into $weather timeout 5");
+        ok(
+            "HTTP",
+            "post https://example.com/api bearer env TOKEN retry 2",
+        );
+        ok("HTTP", "delete https://example.com/item/1 write");
+        err_contains("HTTP", "delete https://example.com/item/1", "WRITE");
+        err_contains(
+            "HTTP",
+            "get https://example.com/ header Authorization secret",
+            "ENV",
+        );
+        err_contains("HTTP", "auth azure", "AUTH AZURE");
     }
 
     #[test]

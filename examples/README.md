@@ -97,6 +97,8 @@ The JUXTAPOSE example shows how to add the owning USER to each MDISK line. STRFI
 - `reverse_records.txt`: INSTORE REVERSE plus OUTSTORE (one copy-and-paste `pipe` command)
 - `json_rows.txt`: JSON and CSV (`$qty` field refs, array index, SPLIT, ARRAY, OBJECTS)
 - `orders.csv`: sample rows for the CSV example (`customer`, `amount`, `region`, `qty`)
+- `cities.csv`: city, latitude, and longitude for the `HTTP` example
+- `tickets.jsonl`: two help-desk tickets for the `HTTP` POST example
 - `library.json`: one library branch object with a `books` array
 - `libs.jsonl`: three library branches, each with a nested `books` array
 - `aisles.json`: library aisles keyed `"0"` and `"1"` (object keys, not an array)

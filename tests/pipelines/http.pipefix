@@ -1,0 +1,21 @@
+# HTTP operand errors. No network.
+
+%% http-delete-without-write
+http delete https://example.com/item/1 | hole
+=> error: WRITE
+
+%% http-literal-authorization
+http get https://example.com/ header Authorization secret | hole
+=> error: ENV
+
+%% http-literal-cookie
+http get https://example.com/ header Cookie sid=1 | hole
+=> error: ENV
+
+%% http-first-stage-needs-url
+http json | hole
+=> error: a url is required
+
+%% http-auth-azure-not-implemented
+http get https://example.com/ auth azure | hole
+=> error: AUTH AZURE

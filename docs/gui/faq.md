@@ -252,10 +252,10 @@ The specification language is the same. Every walkthrough in this
 guide is a legal `pipe "…"` pipeline. The window is how you *watch*.
 Automation, harvest tests, and one-liners stay on `pipe`.
 
-### Why Rust 1.85 for the GUI and 1.75 for `pipe`?
+### Why Rust 1.85?
 
-`egui` needs a current compiler. The CLI and core crates still declare
-1.75. Contributors: see [CONTRIBUTING.md](../../CONTRIBUTING.md).
+`egui` and ureq 3 need a current compiler. The workspace `rust-version`
+is 1.85. Contributors: see [CONTRIBUTING.md](../../CONTRIBUTING.md).
 
 ## Troubleshooting: the window does not open
 

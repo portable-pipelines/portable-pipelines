@@ -874,6 +874,8 @@ mod tests {
         assert_eq!(t, vec![Token::Word("https://example.com".into())]);
         let t = scan("file://tmp/out", None);
         assert_eq!(t, vec![Token::Word("file://tmp/out".into())]);
+        let t = scan("http://127.0.0.1:8080/json", None);
+        assert_eq!(t, vec![Token::Word("http://127.0.0.1:8080/json".into())]);
     }
 
     #[test]

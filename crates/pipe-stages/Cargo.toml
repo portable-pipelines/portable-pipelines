@@ -7,10 +7,16 @@ description = "Built-in Portable Pipelines stages for the pipe command"
 repository.workspace = true
 homepage.workspace = true
 publish.workspace = true
+rust-version.workspace = true
+
+[features]
+default = ["http"]
+http = ["dep:pipe-net"]
 
 [dependencies]
 pipe-core = { workspace = true }
 pipe-parser = { workspace = true }
+pipe-net = { workspace = true, optional = true }
 thiserror = { workspace = true }
 sha1 = "0.10"
 sha2 = "0.10"
@@ -18,3 +24,6 @@ md-5 = "0.10"
 # JSON-per-row records (experimental portable extension). preserve_order keeps
 # CSV header order and json add/set insertion order. No other serde crates.
 serde_json = { version = "1", features = ["preserve_order"] }
+
+[dev-dependencies]
+pipe-net = { workspace = true, features = ["mock-server"] }

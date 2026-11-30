@@ -7,6 +7,7 @@ description = "REXX stage bridge with pipeline subcommands (Regina-compatible AP
 repository.workspace = true
 homepage.workspace = true
 publish.workspace = true
+rust-version.workspace = true
 
 [dependencies]
 ctor = "0.2"

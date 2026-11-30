@@ -40,6 +40,8 @@ mod gather;
 mod getfiles;
 mod greg;
 mod host_cmd;
+#[cfg(feature = "http")]
+mod http_stage;
 mod httpsplit;
 mod if_stage;
 mod input_range;
