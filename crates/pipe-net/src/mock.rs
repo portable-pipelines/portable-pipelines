@@ -1,7 +1,7 @@
 //! In-process HTTP/1.1 server on 127.0.0.1 for tests. No TLS, no extra crates.
 
 use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -230,6 +230,10 @@ fn handle_conn<F>(
         thread::sleep(resp.delay);
     }
     let _ = write_response(&mut stream, &resp);
+    // FIN rather than dropping the socket. On Windows a drop with unread
+    // bytes sends RST (os error 10054/10053) to a client that is still
+    // reading or about to retry.
+    let _ = stream.shutdown(Shutdown::Write);
 }
 
 fn read_request(stream: &mut TcpStream) -> Option<CapturedRequest> {

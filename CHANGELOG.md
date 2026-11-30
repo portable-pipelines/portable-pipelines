@@ -5,6 +5,8 @@ workspace version in `Cargo.toml`.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-30
+
 The GUI lists your own REXX and Python stages under **My REXX and
 Python stages**. Panes can be resized, docked, floated, auto-hidden,
 closed, and reopened, and the arrangement is remembered. A new `HTTP`
@@ -12,8 +14,8 @@ stage makes web requests from a pipeline. `UNTAG`, `HTMLDECODE`, and
 `HTMLENCODE` strip markup and convert HTML character references.
 `HTMLTABLE` turns an HTML table into records. The workspace Rust version
 is 1.85. Reset layout applies on the next frame so the window stays
-open. After the window is open, a panic is shown once and is not
-treated as a graphics startup failure.
+open. If the GUI hits an error after it has opened, it shows the
+error once instead of restarting itself in a different graphics mode.
 
 Added:
 
@@ -79,9 +81,8 @@ Fixed:
 - **Reset layout**, reopen, and pin or unpin apply at the start of the
   next frame so the accessibility tree stays valid. On Windows this
   stopped a panic in AccessKit when choosing **View → Reset layout**.
-- After the window is already open, a panic is shown once. **Auto**
-  no longer treats that as wgpu failing to start, and does not
-  relaunch with glow.
+- If the GUI hits an error after it has opened, it shows the error
+  once instead of restarting itself in a different graphics mode.
 
 ## [0.3.4] - 2026-11-25
 
@@ -800,6 +801,7 @@ What ships:
 This release does not publish crates to crates.io. The workspace crates set
 `publish = false` (the `pipe-cli` crate name is already taken there).
 
+[0.4.0]: https://github.com/portable-pipelines/portable-pipelines/compare/v0.3.4...v0.4.0
 [0.3.4]: https://github.com/portable-pipelines/portable-pipelines/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/portable-pipelines/portable-pipelines/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/portable-pipelines/portable-pipelines/compare/v0.3.1...v0.3.2

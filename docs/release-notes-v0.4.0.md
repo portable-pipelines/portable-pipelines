@@ -1,33 +1,86 @@
 # Portable Pipelines 0.4.0
 
-This is a GUI follow-up on 0.3.4. **My REXX and Python stages** in the
-Palette lists the `.rexx`, `.rex`, and `.py` files in a folder you
-keep. Drag a row onto the graph the same way as a built-in stage.
-Source gets a path to that file. `pipe --gui` is the same window.
-Command-line `pipe` is unchanged.
-
-If you already use `pipe` on the command line, that path is unchanged.
-`pipe --version` prints `pipe 0.4.0`. The download is still `pipe` and
-`pipe-gui`, plus examples, docs, and (on Windows) Regina.
+This release puts your own REXX and Python stages on the Palette, lets
+you rearrange the GUI panes, and adds stages that fetch a web page and
+read HTML. `HTTP` makes a request. `HTMLTABLE` turns a table into
+records. `UNTAG`, `HTMLDECODE`, and `HTMLENCODE` strip tags and convert
+character references. The Wikipedia population example fetches the U.S.
+states table and prints the ten largest. `pipe --version` prints
+`pipe 0.4.0`. The download is still `pipe` and `pipe-gui`, plus
+examples, docs, and (on Windows) Regina.
 
 ## What this means for you
 
-- Keep your REXX and Python stages in one folder. The GUI lists them
-  under **My REXX and Python stages**.
+- Keep your `.rexx`, `.rex`, and `.py` files in one folder. The GUI
+  lists them under **My REXX and Python stages**. Drop a row onto the
+  graph, onto a connection point, or onto a connection to splice, the
+  same way as a built-in stage. Source gets a path relative to the
+  working directory, with `/` separators, so a saved `.pipe` can run on
+  another system.
 - The default folder is `C:\Users\<user>\pipes` on Windows and
   `~/pipes` on macOS and Linux. Press **Change folder** to pick a
-  different one. `--scripts-folder` sets the folder for this session
-  only.
-- Drop a row onto the graph, onto a connection point, or onto a
-  connection to splice. Source gets a path relative to the working
-  directory, with `/` separators, so a saved `.pipe` can run on
-  another system.
-- Hover a row for its first comment line and the full path. Properties
-  shows **From My scripts** and that comment when the stage came from
-  this folder.
-- A path with a space, a `|`, or a quote cannot be a stage verb.
-  Choose a folder without spaces.
-- **My pipes** is still an empty heading.
+  different one; that path is remembered in `gui.json`.
+  `--scripts-folder` sets the folder for this session only. Hover a
+  row for its first comment line and the full path. After a run,
+  **View script file** in Records, or on the stage’s context menu,
+  reads the file from disk. A path with a space, a `|`, or a quote
+  cannot be a stage verb, so choose a folder without spaces. **My
+  pipes** is still an empty heading.
+- Drag a pane’s tab to another edge, onto another tab to make a group,
+  or off the window to float it. Drag the splitters to resize. Close a
+  pane from its tab or under **View**. **View** reopens a closed pane.
+  The graph cannot be closed. Right-click a tab and choose **Unpin
+  (auto-hide)** to collapse that pane to an edge strip; **Pin** docks
+  it again. The arrangement is stored in `gui.json` and restored the
+  next time you open the window.
+- **View → Reset layout** restores the default arrangement: Source,
+  Palette, the graph, and Properties across the top, Records and
+  Console below. That change applies at the start of the next frame,
+  so on Windows the window stays open.
+- `HTTP GET` with a URL, as the first stage, fetches that page.
+  `LINES` writes each line of the body as a record. Later in a
+  pipeline, `HTTP` makes one request per input record. Secrets come
+  from `HEADER key ENV variable` and `BEARER ENV variable`.
+- `HTMLTABLE` reads HTML and writes one record per table row, with a
+  tab between the cells. The default is the first table. `UNTAG`
+  removes tags. `HTMLDECODE` turns character references into
+  characters. `HTMLENCODE` writes `&`, `<`, `>`, quotes, and
+  apostrophes as the matching references. The user page is
+  [docs/html-text.md](https://github.com/portable-pipelines/portable-pipelines/blob/v0.4.0/docs/html-text.md).
+- From Command Prompt, in the folder that holds `pipe.exe`, this
+  pipeline fetches the Wikipedia states-by-population page and prints
+  the ten largest states. It is one command. Wikipedia updates the
+  table, so a later run can print different counts.
+
+  ```text
+  pipe "http get https://en.wikipedia.org/wiki/List_of_U.S._states_and_territories_by_population lines | htmltable | zone 1.1 verify /0123456789/ | take 10 | spec fieldseparator tab field 1 1.4 right field 2 strip 7 field 3 23.12 right field 4 37.12 right field 5 50.5 right | preface strliteral /Rank  State              2025 est.   2020 census Seats/ | console"
+  ```
+
+  On Linux and macOS, from the unpacked folder, run the same pipeline
+  with `./pipe` and the same double-quoted line.
+
+  Output from 30 November 2026:
+
+  ```text
+  Rank  State              2025 est.   2020 census Seats
+     1  California        39,355,309    39,538,223    52
+     2  Texas             31,709,821    29,145,505    38
+     3  Florida           23,462,518    21,538,187    28
+     4  New York          20,002,427    20,201,249    26
+     5  Pennsylvania      13,059,432    13,002,700    17
+     6  Illinois          12,719,141    12,812,508    17
+     7  Ohio              11,900,510    11,799,448    15
+     8  Georgia           11,302,748    10,711,908    14
+     9  North Carolina    11,197,968    10,439,388    14
+    10  Michigan          10,127,884    10,077,331    13
+  ```
+
+  The walkthrough, including states that lost people and a CSV of all
+  fifty, is
+  [examples/wikipedia-population/](https://github.com/portable-pipelines/portable-pipelines/blob/v0.4.0/examples/wikipedia-population/README.md).
+  To reshape a local copy instead of fetching the page, write
+  `< examples/wikipedia-population/table.html` in place of
+  `http get … lines`.
 
 User guide (tutorial, walkthroughs, reference, glossary, FAQ):
 [docs/gui.md](https://github.com/portable-pipelines/portable-pipelines/blob/v0.4.0/docs/gui.md).
@@ -35,13 +88,18 @@ User guide (tutorial, walkthroughs, reference, glossary, FAQ):
 ## What's new
 
 - The Palette lists your `.rexx`, `.rex`, and `.py` files under **My
-  REXX and Python stages**.
-- Default scripts folder: `C:\Users\<user>\pipes` on Windows, `~/pipes`
-  on macOS and Linux.
-- **Change folder**, **Refresh**, and **Create folder** on that
-  heading. `--scripts-folder PATH` for this session.
-- Dropping a script writes a working-directory-relative path into
-  Source.
+  REXX and Python stages**, from a scripts folder you keep.
+- Panes can be resized, docked, grouped in tabs, floated, auto-hidden,
+  closed, and reopened. **View → Reset layout** restores the default,
+  and that change applies on the next frame so the window stays open.
+- If the GUI hits an error after it has opened, it shows the error
+  once instead of restarting itself in a different graphics mode.
+- The `HTTP` stage fetches a URL, or one URL per input record.
+- `UNTAG`, `HTMLDECODE`, and `HTMLENCODE` strip markup and convert
+  HTML character references.
+- `HTMLTABLE` turns an HTML table into records.
+- The Wikipedia population example fetches the U.S. states table with
+  `HTTP GET … LINES` and `HTMLTABLE`.
 
 ## Downloads
 
@@ -111,7 +169,9 @@ complained. We cannot promise a particular scanner result.
 - Copy and paste of stages is not in this release. Copy as Mermaid
   copies the diagram as text, not the stages themselves. Pipes that
   use pipe input or pipe output connectors (`*:`) are not rewritten
-  from the graph yet. My pipes is an empty heading until later.
+  from the graph yet. **My pipes** is an empty heading until later.
+- `HTTP` needs a network. A live Wikipedia page can change, so the
+  counts in the example output are a snapshot.
 
 ## Quick start
 
@@ -123,7 +183,7 @@ A small tip first: in `literal hello| console` there is no space before the `|`.
 pipe.exe --version
 pipe.exe --gui
 pipe.exe --gui examples\marina\to-csv.pipe
-pipe.exe --gui --scripts-folder "C:\Users\John\pipes"
+pipe.exe --gui --scripts-folder "%USERPROFILE%\pipes"
 ```
 
 **Linux and macOS** (use the file name for your platform)
@@ -150,11 +210,15 @@ To run `pipe` from any directory, add its folder to your `PATH`.
 - **Python stages** need Python 3.10 or later on the machine. `pipe` looks for `PIPE_PYTHON`, then `py -3` on Windows, then `python3`, then `python`.
 - **REXX stages** on Windows use the bundled Regina. On Linux and macOS, install Regina if you want `.rexx` stages to run through real Regina; otherwise they use the embedded subset interpreter.
 - **The GUI** needs a working display. wgpu uses Direct3D 12 on Windows when it can. See [docs/gui.md](https://github.com/portable-pipelines/portable-pipelines/blob/v0.4.0/docs/gui.md).
+- **HTTP** needs a network. Secrets are read from environment variables (`HEADER key ENV variable`, `BEARER ENV variable`), not from literals in the specification.
 
 ## More
 
 - Portable Pipelines GUI: [docs/gui.md](https://github.com/portable-pipelines/portable-pipelines/blob/v0.4.0/docs/gui.md)
   (tutorial, walkthroughs, reference, glossary, FAQ)
+- HTML tags, character references, and tables: [docs/html-text.md](https://github.com/portable-pipelines/portable-pipelines/blob/v0.4.0/docs/html-text.md)
+- Talking to the outside world (`HTTP`): [docs/outside-world.md](https://github.com/portable-pipelines/portable-pipelines/blob/v0.4.0/docs/outside-world.md)
+- Wikipedia population example: [examples/wikipedia-population/README.md](https://github.com/portable-pipelines/portable-pipelines/blob/v0.4.0/examples/wikipedia-population/README.md)
 - What works today: [docs/STATUS.md](https://github.com/portable-pipelines/portable-pipelines/blob/v0.4.0/docs/STATUS.md)
 - JSON rows and CSV: [docs/json-and-fields.md](https://github.com/portable-pipelines/portable-pipelines/blob/v0.4.0/docs/json-and-fields.md)
 - Changes: [CHANGELOG.md](https://github.com/portable-pipelines/portable-pipelines/blob/v0.4.0/CHANGELOG.md)
