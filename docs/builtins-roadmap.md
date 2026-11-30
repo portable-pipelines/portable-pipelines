@@ -383,6 +383,7 @@ These are **not** Appendix A / Chapter 19 verbs. Rule 6 does not apply. Do not a
 | JSON stage and `$field` ranges | done | One JSON object per record. `JSON ADD/SET/DELETE/KEEP/GET`, `JSON SPLIT [KEEP]`, `JSON COLLECT`, `JSON ARRAY`, `JSON OBJECTS`. `$qty` / `$a.b` / `$books.0` is an `inputRange` for SPEC, PICK, SORT, LOCATE, NLOCATE, CHANGE, COLLATE, and LOOKUP. Design: [`design/json-rows.md`](design/json-rows.md). |
 | CSV reader and writer | done | Header row to JSON objects; `STRINGS`; `CSV WRITE`. RFC 4180 quoting. Design: [`design/json-rows.md`](design/json-rows.md). |
 | HTTP stage | done | Web requests from a pipeline. Shared `pipe-net` client (ureq 3, rustls, OS trust store). User page: [`outside-world.md`](outside-world.md). Design: [`design/outside-world-stages.md`](design/outside-world-stages.md). |
+| UNTAG, HTMLDECODE, HTMLENCODE | done | Strip HTML/XML tags; convert character references. User page: [`html-text.md`](html-text.md). |
 
 ---
 

@@ -99,6 +99,10 @@ The JUXTAPOSE example shows how to add the owning USER to each MDISK line. STRFI
 - `orders.csv`: sample rows for the CSV example (`customer`, `amount`, `region`, `qty`)
 - `cities.csv`: city, latitude, and longitude for the `HTTP` example
 - `tickets.jsonl`: two help-desk tickets for the `HTTP` POST example
+- `page.html`: a tiny HTML snippet for `UNTAG` and `HTMLDECODE`
+- `cells.html`: two table cells on one line, for `UNTAG BLANK`
+- `to-encode.txt`: plain text with `&` and `<`, for `HTMLENCODE`
+- `nbsp.txt`: `Oslo&nbsp;Norway`, for `HTMLDECODE BLANK`
 - `library.json`: one library branch object with a `books` array
 - `libs.jsonl`: three library branches, each with a nested `books` array
 - `aisles.json`: library aisles keyed `"0"` and `"1"` (object keys, not an array)
@@ -116,7 +120,7 @@ The JUXTAPOSE example shows how to add the owning USER to each MDISK line. STRFI
 - `update-*.txt`: sample files for the UPDATE stage
 - `showcase/`: ASA print report to JSON Lines
 - `marina/`: Cedar Cove harbor, four CSV tables to nested documents and back
-- `wikipedia-population/`: fetch Wikipedia’s states-by-population table with `HTTP` and reshape it with ordinary stages
+- `wikipedia-population/`: fetch Wikipedia’s states-by-population table with `HTTP`, then `UNTAG` and `HTMLDECODE` to reshape the first table
 
 ## Live CALLPIPE from a Regina stage
 

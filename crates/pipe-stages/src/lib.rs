@@ -40,6 +40,8 @@ mod gather;
 mod getfiles;
 mod greg;
 mod host_cmd;
+mod html;
+mod html_entities;
 #[cfg(feature = "http")]
 mod http_stage;
 mod httpsplit;

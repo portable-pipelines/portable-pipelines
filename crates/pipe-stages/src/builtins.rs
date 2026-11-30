@@ -2291,6 +2291,21 @@ pub fn http(args: Vec<String>) -> Box<dyn FnOnce(&mut StageCtx)> {
     crate::http_stage::http(args)
 }
 
+/// UNTAG — remove HTML and XML tags from each record.
+pub fn untag(args: Vec<String>) -> Box<dyn FnOnce(&mut StageCtx)> {
+    crate::html::untag(args)
+}
+
+/// HTMLDECODE — convert HTML character references to characters.
+pub fn htmldecode(args: Vec<String>) -> Box<dyn FnOnce(&mut StageCtx)> {
+    crate::html::htmldecode(args)
+}
+
+/// HTMLENCODE — write &, <, >, quotes, and apostrophes as character references.
+pub fn htmlencode(args: Vec<String>) -> Box<dyn FnOnce(&mut StageCtx)> {
+    crate::html::htmlencode(args)
+}
+
 /// Test helper: pin DELAY's local time-since-midnight.
 pub use crate::delay::{set_test_civil_now_since_midnight, with_civil_now_since_midnight};
 /// Test helper: empty the process-wide INSTORE table.

@@ -54,6 +54,9 @@ pub fn check_stage_operands(verb: &str, raw: &str) -> Option<Result<(), String>>
         name if FILE_VERBS.contains(&name) => Some(file_path(&args, name).map(|_| ())),
         #[cfg(feature = "http")]
         "HTTP" => Some(crate::http_stage::check_http(&args)),
+        "UNTAG" => Some(crate::html::check_untag(&args)),
+        "HTMLDECODE" => Some(crate::html::check_htmldecode(&args)),
+        "HTMLENCODE" => Some(crate::html::check_htmlencode(&args)),
         _ => None,
     }
 }
@@ -132,11 +135,28 @@ mod tests {
         err_contains(">", "", "path is required");
     }
 
+    #[test]
+    fn html_text_operands() {
+        ok("UNTAG", "");
+        ok("UNTAG", "BLANK");
+        ok("untag", "blank");
+        ok("HTMLDECODE", "");
+        ok("HTMLDECODE", "BLANK");
+        ok("HTMLENCODE", "");
+        err_contains("UNTAG", "SPACE", "unrecognized");
+        err_contains("UNTAG", "BLANK extra", "unrecognized");
+        err_contains("HTMLDECODE", "nope", "unrecognized");
+        err_contains("HTMLENCODE", "BLANK", "unexpected");
+    }
+
     #[cfg(feature = "http")]
     #[test]
     fn http_operands() {
         ok("HTTP", "get https://example.com/");
-        ok("HTTP", "GET https://example.com/ json into $weather timeout 5");
+        ok(
+            "HTTP",
+            "GET https://example.com/ json into $weather timeout 5",
+        );
         ok(
             "HTTP",
             "post https://example.com/api bearer env TOKEN retry 2",

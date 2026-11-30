@@ -735,6 +735,9 @@ mod tests {
         assert_eq!(groups[5].0, PaletteGroup::MyPipes);
         assert!(groups[0].1.iter().any(|e| e.name == "LITERAL"));
         assert!(groups[1].1.iter().any(|e| e.name == "LOCATE"));
+        assert!(groups[2].1.iter().any(|e| e.name == "UNTAG"));
+        assert!(groups[2].1.iter().any(|e| e.name == "HTMLDECODE"));
+        assert!(groups[2].1.iter().any(|e| e.name == "HTMLENCODE"));
         assert!(groups[4].1.is_empty());
         assert!(groups[5].1.is_empty());
         for (g, rows) in &groups {
