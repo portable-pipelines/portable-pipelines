@@ -9,13 +9,26 @@ The GUI lists your own REXX and Python stages under **My REXX and
 Python stages**. Panes can be resized, docked, floated, auto-hidden,
 closed, and reopened, and the arrangement is remembered. A new `HTTP`
 stage makes web requests from a pipeline. `UNTAG`, `HTMLDECODE`, and
-`HTMLENCODE` strip markup and convert HTML character references. The
-workspace Rust version is 1.85. Reset layout applies on the next frame
-so the window stays open. After the window is open, a panic is shown
-once and is not treated as a graphics startup failure.
+`HTMLENCODE` strip markup and convert HTML character references.
+`HTMLTABLE` turns an HTML table into records. The workspace Rust version
+is 1.85. Reset layout applies on the next frame so the window stays
+open. After the window is open, a panic is shown once and is not
+treated as a graphics startup failure.
 
 Added:
 
+- **HTMLTABLE** stage. It reads HTML records and writes one record per
+  table row. The default is the first table; a number selects the nth
+  table, `CONTAINING` keeps tables whose caption or cell text holds a
+  string, and `ALL` writes every selected table with an empty record
+  between tables. Cells are separated by a tab (`SEPARATOR` xorc or
+  `TAB`; `CSV` writes quoted comma-separated rows). Header rows stay
+  unless `NOHEADER` is set. Tags come off, character references decode,
+  a non-breaking space becomes a space, and cell blanks collapse.
+  Footnote markers in `sup.reference` are dropped unless `REFERENCES`
+  is set. A `colspan` or `rowspan` cell occupies its grid; extra
+  columns and later rows in the span are empty. A nested table is a
+  table of its own. User page: [docs/html-text.md](docs/html-text.md).
 - **UNTAG**, **HTMLDECODE**, and **HTMLENCODE** stages. `UNTAG` removes
   HTML and XML tags from each record, drops comments and the content of
   `script` and `style` elements, and keeps tag state across records.
@@ -39,9 +52,9 @@ Added:
   store). User page: [docs/outside-world.md](docs/outside-world.md).
   Design: [docs/design/outside-world-stages.md](docs/design/outside-world-stages.md).
 - Wikipedia population example: `HTTP GET … LINES` fetches the
-  states-by-population table. `UNTAG` and `HTMLDECODE` strip the markup
-  and character references, and the rest of the pipe keeps the first
-  table and lines the columns up.
+  states-by-population table. `HTMLTABLE` turns the first table into
+  rows, and the rest of the pipe prints the ten largest states, the
+  states that lost people, or all fifty as CSV.
   [examples/wikipedia-population/](examples/wikipedia-population/README.md).
 - Workspace `rust-version` is 1.85 (ureq 3 needs it).
   `rust-toolchain.toml` stays on plain `stable`.

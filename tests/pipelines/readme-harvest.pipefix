@@ -2291,32 +2291,64 @@ skip: fetches a URL; not an offline record assertion
 < examples/nbsp.txt | htmldecode blank | console
 => Oslo Norway
 
+%% readme-htmltable-first
+< examples/tables.html | htmltable separator @ | console
+=> City@Country / Oslo@Norway / Stockholm@Sweden
+
+%% readme-htmltable-nth
+< examples/tables.html | htmltable 2 separator @ | console
+=> Leeds@United Kingdom / "Fish & chips@a staple"
+
+%% readme-htmltable-containing
+< examples/tables.html | htmltable containing /Other/ separator @ | console
+=> Leeds@United Kingdom / "Fish & chips@a staple"
+
+%% readme-htmltable-all
+< examples/tables.html | htmltable all separator @ | console
+=> City@Country / Oslo@Norway / Stockholm@Sweden / "" / Leeds@United Kingdom / "Fish & chips@a staple"
+
+%% readme-htmltable-noheader
+< examples/tables.html | htmltable noheader separator @ | console
+=> Oslo@Norway / Stockholm@Sweden
+
+%% readme-htmltable-csv-fields
+< examples/tables.html | htmltable csv | csv | spec $City 1 / in / next $Country next | console
+=> Oslo in Norway / Stockholm in Sweden
+
+%% readme-htmltable-cells
+< examples/table-cells.html | htmltable separator @ | console
+=> Oslo@Fish & chips@Oslo Norway / line break@wide@ / outer@side@
+
+%% readme-htmltable-span
+< examples/table-span.html | htmltable | console
+=> Os lo
+
 %% readme-showcase-control-total
 (ENDCHAR ?) < examples/showcase/sales-report.txt | nfind 1| t: locate / TOTAL / | insert /T/ | k: faninany | examples/showcase/ctltotal.rexx | o: fanin 1 0 | console ? t: | verify 3.3 /0123456789/ | f: fanout | spec 2.6 strip 1 x09 next 10.7 strip next x09 next 19.18 strip next x09 next 39.5 strip next x09 next 46.10 strip next | examples/showcase/tsv2json.py branch region rep units:int amount_cents:cents | > examples/showcase/sales.jsonl | o: ? f: | insert /D/ | k:
 skip: writes a host file; runnable case is showcase-control-total
 
 %% readme-wikipedia-population-top10
-http get https://en.wikipedia.org/wiki/List_of_U.S._states_and_territories_by_population lines | frtarget locate ,<table, | totarget locate ,</table>, | change ,<tr,~<tr, | change ,<td,@<td, | change ,<th,@<th, | untag | htmldecode blank | join * | split ~ | zone 2.1 verify /0123456789/ | take 10 | spec fieldseparator @ field 2 1.4 right field 3 strip 7 field 4 23.12 right field 5 37.12 right field 6 50.5 right | preface strliteral /Rank  State              2025 est.   2020 census Seats/ | console
+http get https://en.wikipedia.org/wiki/List_of_U.S._states_and_territories_by_population lines | htmltable | zone 1.1 verify /0123456789/ | take 10 | spec fieldseparator tab field 1 1.4 right field 2 strip 7 field 3 23.12 right field 4 37.12 right field 5 50.5 right | preface strliteral /Rank  State              2025 est.   2020 census Seats/ | console
 skip: fetches a URL; runnable case is wikipedia-population-top10
 
 %% readme-wikipedia-population-lost
-http get https://en.wikipedia.org/wiki/List_of_U.S._states_and_territories_by_population lines | frtarget locate ,<table, | totarget locate ,</table>, | change ,<tr,~<tr, | change ,<td,@<td, | change ,<th,@<th, | untag | htmldecode blank | join * | split ~ | zone 2.1 verify /0123456789/ | change /,// | spec fieldseparator @ field 3 strip 1 field 4 21.12 right field 5 35.12 right | pick word -2 < word -1 | preface strliteral /State                  2025 est.   2020 census/ | console
+http get https://en.wikipedia.org/wiki/List_of_U.S._states_and_territories_by_population lines | htmltable | zone 1.1 verify /0123456789/ | change /,// | spec fieldseparator tab field 2 strip 1 field 3 21.12 right field 4 35.12 right | pick word -2 < word -1 | preface strliteral /State                  2025 est.   2020 census/ | console
 skip: fetches a URL; runnable case is wikipedia-population-lost
 
 %% readme-wikipedia-population-csv
-http get https://en.wikipedia.org/wiki/List_of_U.S._states_and_territories_by_population lines | frtarget locate ,<table, | totarget locate ,</table>, | change ,<tr,~<tr, | change ,<td,@<td, | change ,<th,@<th, | untag | htmldecode blank | join * | split ~ | zone 2.1 verify /0123456789/ | change /,// | spec fieldseparator @ field 3 strip 1 /,/ next field 4 next /,/ next field 5 next /,/ next field 6 next | sort | preface strliteral /state,est_2025,census_2020,house_seats/ | > states.csv
+http get https://en.wikipedia.org/wiki/List_of_U.S._states_and_territories_by_population lines | htmltable | zone 1.1 verify /0123456789/ | change /,// | spec fieldseparator tab field 2 strip 1 /,/ next field 3 next /,/ next field 4 next /,/ next field 5 next | sort | preface strliteral /state,est_2025,census_2020,house_seats/ | > states.csv
 skip: fetches a URL and writes a host file; runnable case is wikipedia-population-csv
 
 %% readme-wikipedia-population-table-top10
-< examples/wikipedia-population/table.html | frtarget locate ,<table, | totarget locate ,</table>, | change ,<tr,~<tr, | change ,<td,@<td, | change ,<th,@<th, | untag | htmldecode blank | join * | split ~ | zone 2.1 verify /0123456789/ | take 10 | spec fieldseparator @ field 2 1.4 right field 3 strip 7 field 4 23.12 right field 5 37.12 right field 6 50.5 right | preface strliteral /Rank  State              2025 est.   2020 census Seats/ | console
+< examples/wikipedia-population/table.html | htmltable | zone 1.1 verify /0123456789/ | take 10 | spec fieldseparator tab field 1 1.4 right field 2 strip 7 field 3 23.12 right field 4 37.12 right field 5 50.5 right | preface strliteral /Rank  State              2025 est.   2020 census Seats/ | console
 => Rank  State              2025 est.   2020 census Seats / "   1  California        39,355,309    39,538,223    52" / "   2  Texas             31,709,821    29,145,505    38" / "   3  Florida           23,462,518    21,538,187    28" / "   4  New York          20,002,427    20,201,249    26" / "   5  Pennsylvania      13,059,432    13,002,700    17" / "   6  Illinois          12,719,141    12,812,508    17" / "   7  Ohio              11,900,510    11,799,448    15" / "   8  Georgia           11,302,748    10,711,908    14" / "   9  North Carolina    11,197,968    10,439,388    14" / "  10  Michigan          10,127,884    10,077,331    13"
 
 %% readme-wikipedia-population-table-lost
-< examples/wikipedia-population/table.html | frtarget locate ,<table, | totarget locate ,</table>, | change ,<tr,~<tr, | change ,<td,@<td, | change ,<th,@<th, | untag | htmldecode blank | join * | split ~ | zone 2.1 verify /0123456789/ | change /,// | spec fieldseparator @ field 3 strip 1 field 4 21.12 right field 5 35.12 right | pick word -2 < word -1 | preface strliteral /State                  2025 est.   2020 census/ | console
+< examples/wikipedia-population/table.html | htmltable | zone 1.1 verify /0123456789/ | change /,// | spec fieldseparator tab field 2 strip 1 field 3 21.12 right field 4 35.12 right | pick word -2 < word -1 | preface strliteral /State                  2025 est.   2020 census/ | console
 => State                  2025 est.   2020 census / California              39355309      39538223 / New York                20002427      20201249 / Illinois                12719141      12812508 / Louisiana                4618789       4657757 / Mississippi              2954160       2961279 / West Virginia            1766147       1793716 / Hawaii                   1432820       1455271
 
 %% readme-wikipedia-population-table-csv
-< examples/wikipedia-population/table.html | frtarget locate ,<table, | totarget locate ,</table>, | change ,<tr,~<tr, | change ,<td,@<td, | change ,<th,@<th, | untag | htmldecode blank | join * | split ~ | zone 2.1 verify /0123456789/ | change /,// | spec fieldseparator @ field 3 strip 1 /,/ next field 4 next /,/ next field 5 next /,/ next field 6 next | sort | preface strliteral /state,est_2025,census_2020,house_seats/ | console
+< examples/wikipedia-population/table.html | htmltable | zone 1.1 verify /0123456789/ | change /,// | spec fieldseparator tab field 2 strip 1 /,/ next field 3 next /,/ next field 4 next /,/ next field 5 next | sort | preface strliteral /state,est_2025,census_2020,house_seats/ | console
 => state,est_2025,census_2020,house_seats / Alabama,5193088,5024279,7 / Alaska,737270,733391,1 / Arizona,7623818,7151502,9 / Arkansas,3114791,3011524,4 / California,39355309,39538223,52 / Colorado,6012561,5773714,8 / Connecticut,3688496,3605944,5 / Delaware,1059952,989948,1 / Florida,23462518,21538187,28 / Georgia,11302748,10711908,14 / Hawaii,1432820,1455271,2 / Idaho,2029733,1839106,2 / Illinois,12719141,12812508,17 / Indiana,6973333,6785528,9 / Iowa,3238387,3190369,4 / Kansas,2977220,2937880,4 / Kentucky,4606864,4505836,6 / Louisiana,4618789,4657757,6 / Maine,1414874,1362359,2 / Maryland,6265347,6177224,8 / Massachusetts,7154084,7029917,9 / Michigan,10127884,10077331,13 / Minnesota,5830405,5706494,8 / Mississippi,2954160,2961279,4 / Missouri,6270541,6154913,8 / Montana,1144694,1084225,2 / Nebraska,2018006,1961504,3 / Nevada,3282188,3104614,4 / New Hampshire,1415342,1377529,2 / New Jersey,9548215,9288994,12 / New Mexico,2125498,2117522,3 / New York,20002427,20201249,26 / North Carolina,11197968,10439388,14 / North Dakota,799358,779094,1 / Ohio,11900510,11799448,15 / Oklahoma,4123288,3959353,5 / Oregon,4273586,4237256,6 / Pennsylvania,13059432,13002700,17 / Rhode Island,1114521,1097379,2 / South Carolina,5570274,5118425,7 / South Dakota,935094,886667,1 / Tennessee,7315076,6910840,9 / Texas,31709821,29145505,38 / Utah,3538904,3271616,4 / Vermont,644663,643077,1 / Virginia,8880107,8631393,11 / Washington,8001020,7705281,10 / West Virginia,1766147,1793716,2 / Wisconsin,5972787,5893718,8 / Wyoming,588753,576851,1
 
 

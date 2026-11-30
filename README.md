@@ -8,7 +8,7 @@ Records flow through **stages** connected by `|`. Stages never call each other; 
 
 ## Status
 
-Of the IBM CMS Pipelines catalog, **128** built-in programs work in this port today, including some with documented limits. That is the IBM catalog count. Six more stages, JSON, CSV, HTTP, UNTAG, HTMLDECODE, and HTMLENCODE, sit beside that catalog. **137** programs that need CMS, z/VM, or other mainframe facilities are not planned. REXX pipeline commands (inside a REXX stage, counted separately) are **23** complete and **3** limited.
+Of the IBM CMS Pipelines catalog, **128** built-in programs work in this port today, including some with documented limits. That is the IBM catalog count. Seven more stages, JSON, CSV, HTTP, UNTAG, HTMLDECODE, HTMLENCODE, and HTMLTABLE, sit beside that catalog. **137** programs that need CMS, z/VM, or other mainframe facilities are not planned. REXX pipeline commands (inside a REXX stage, counted separately) are **23** complete and **3** limited.
 
 [What Portable Pipelines can do today](docs/STATUS.md) lists every stage you can run, what is still coming, and what this port will not implement.
 
@@ -213,14 +213,13 @@ py -m pip install truststore
 ## An HTML table from Wikipedia
 
 Wikipedia publishes a table of U.S. states and territories by population.
-`HTTP` fetches the page. `UNTAG` removes the markup and `HTMLDECODE` turns
-the character references into characters. The rest of the pipe keeps the
-first table and prints the ten largest states.
+`HTTP` fetches the page. `HTMLTABLE` turns the first table into one record
+per row and prints the ten largest states.
 
 Windows, from the folder that contains `pipe.exe`:
 
 ```text
-pipe "http get https://en.wikipedia.org/wiki/List_of_U.S._states_and_territories_by_population lines | frtarget locate ,<table, | totarget locate ,</table>, | change ,<tr,~<tr, | change ,<td,@<td, | change ,<th,@<th, | untag | htmldecode blank | join * | split ~ | zone 2.1 verify /0123456789/ | take 10 | spec fieldseparator @ field 2 1.4 right field 3 strip 7 field 4 23.12 right field 5 37.12 right field 6 50.5 right | preface strliteral /Rank  State              2025 est.   2020 census Seats/ | console"
+pipe "http get https://en.wikipedia.org/wiki/List_of_U.S._states_and_territories_by_population lines | htmltable | zone 1.1 verify /0123456789/ | take 10 | spec fieldseparator tab field 1 1.4 right field 2 strip 7 field 3 23.12 right field 4 37.12 right field 5 50.5 right | preface strliteral /Rank  State              2025 est.   2020 census Seats/ | console"
 ```
 
 ```text

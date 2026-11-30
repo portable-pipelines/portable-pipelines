@@ -1962,6 +1962,18 @@ const CATALOG: &[StageCatalogEntry] = &[
         NONE,
         NONE,
     ),
+    entry(
+        "HTMLTABLE",
+        PaletteGroup::FiltersAndReformatting,
+        1,
+        Some(1),
+        1,
+        Some(1),
+        "HTMLTABLE [number | ALL] [CONTAINING delimitedString] [SEPARATOR xorc | TAB] [CSV] [NOHEADER] [REFERENCES]",
+        "Reads HTML and writes one record per table row. Cells are separated by a tab. Tags come off, character references decode, and cell blanks collapse.",
+        NONE,
+        NONE,
+    ),
 ];
 
 /// Every catalog row, in registration order.
@@ -2094,7 +2106,7 @@ mod tests {
 
     #[test]
     fn html_text_stages_are_filters() {
-        for name in ["UNTAG", "HTMLDECODE", "HTMLENCODE"] {
+        for name in ["UNTAG", "HTMLDECODE", "HTMLENCODE", "HTMLTABLE"] {
             let e = catalog_entry(name).unwrap();
             assert_eq!(e.group, PaletteGroup::FiltersAndReformatting);
             assert_eq!(e.inputs.min, 1);
@@ -2108,6 +2120,10 @@ mod tests {
             .syntax
             .contains("BLANK"));
         assert_eq!(catalog_entry("HTMLENCODE").unwrap().syntax, "HTMLENCODE");
+        assert!(catalog_entry("HTMLTABLE")
+            .unwrap()
+            .syntax
+            .contains("CONTAINING"));
     }
 
     #[cfg(feature = "http")]

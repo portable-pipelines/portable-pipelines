@@ -1,16 +1,22 @@
-# HTML tags and character references
+# HTML tags, character references, and tables
 
 Web pages arrive as HTML: tags such as `<td>` around the text you want, and
 character references such as `&amp;` and `&#160;` standing in for characters.
-`UNTAG`, `HTMLDECODE`, and `HTMLENCODE` are the stages that work with that
-markup. A common pipe is `http get` to fetch a page, `untag` to keep the
-text, and `htmldecode` to turn the references into characters.
+`UNTAG`, `HTMLDECODE`, and `HTMLENCODE` work with that markup on each record.
+`HTMLTABLE` reads a page and writes one record per table row. A common pipe
+is `http get` to fetch a page and `htmltable` to take the first table.
 
 Sample files live next to the binary in a clone:
 
 - [`examples/page.html`](../examples/page.html): a tiny table, a comment, a
   script, a quoted attribute, and a couple of character references
 - [`examples/cells.html`](../examples/cells.html): two table cells on one line
+- [`examples/tables.html`](../examples/tables.html): two small tables, for
+  `HTMLTABLE`
+- [`examples/table-cells.html`](../examples/table-cells.html): footnotes,
+  `<br>`, a colspan cell, entities, and a nested table
+- [`examples/table-span.html`](../examples/table-span.html): a cell split
+  across two records
 - [`examples/to-encode.txt`](../examples/to-encode.txt): plain text with `&`
   and `<` in it
 - [`examples/nbsp.txt`](../examples/nbsp.txt): a non-breaking space written as
@@ -111,10 +117,9 @@ Oslo Norway
 
 ### Fetch a Wikipedia table
 
-`HTTP GET` with `LINES` writes each line of the page as a record. `UNTAG`
-removes the markup. `HTMLDECODE` turns the character references into
-characters. The U.S. states-by-population walkthrough uses those stages
-to turn Wikipedia’s first table into a ranked list:
+`HTTP GET` with `LINES` writes each line of the page as a record.
+`HTMLTABLE` turns the first table into rows. The U.S. states-by-population
+walkthrough prints the ten largest states:
 
 [examples/wikipedia-population/README.md](../examples/wikipedia-population/README.md)
 
@@ -219,3 +224,207 @@ pipe "< examples\to-encode.txt | htmlencode | htmldecode | console"
 ```text
 Fish & chips <tag>
 ```
+
+## HTMLTABLE
+
+`HTMLTABLE` reads HTML records and writes one record per table row. A table
+can start on one record and finish on a later one; the stage reads every
+input record, then writes the rows. Tags come off. Character references
+become characters, and a non-breaking space becomes a space. Blanks inside
+a cell are trimmed and collapsed to a single space.
+
+The default is the first `<table>` in the input. Cells are separated by a
+tab. `SPEC FIELDSEPARATOR TAB` reads that tab as the field break.
+
+### Syntax diagram
+
+```text
+HTMLTABLE [number | ALL] [CONTAINING delimitedString] [SEPARATOR xorc | TAB] [CSV] [NOHEADER] [REFERENCES]
+```
+
+### What the operands do
+
+With no operand, the first table is written. A number selects that table,
+counting from 1 in the order the `<table>` tags appear, including nested
+tables. `ALL` writes every selected table and puts one empty record between
+tables.
+
+`CONTAINING` takes a delimited string. The stage keeps tables whose caption
+and cell text contain that string. The match is case-sensitive. A number
+with `CONTAINING` is the nth matching table. `ALL CONTAINING` writes every
+matching table.
+
+`SEPARATOR` takes an xorc: one character, two hex digits, `BLANK`, `SPACE`,
+or `TABULATE`. `SEP` is a short form of `SEPARATOR`. `TAB` writes a tab,
+which is also the default. `CSV` writes comma-separated rows with quoting,
+so a field that holds a comma or a quote stays one field, and the output
+feeds the `CSV` stage. `SEPARATOR`, `TAB`, and `CSV` cannot be combined.
+
+Header rows stay in the output. A header row is a row inside `<thead>`, or
+a row whose cells are all `<th>`. `NOHEADER` drops those rows. A data row
+may still start with a `<th>` (a row heading) next to `<td>` cells; that
+row is kept.
+
+`<td>` and `<th>` are both cells. Nested tags such as `<a>` and `<span>`
+leave their text. `<br>` in a cell becomes a space. The content of
+`<script>` and `<style>` is dropped. A `<sup>` whose class is `reference`
+(a footnote marker) is dropped; `REFERENCES` keeps that text.
+
+A `colspan` cell occupies that many columns. The text sits in the first of
+those columns, and the rest are empty, so later cells keep their places. A
+`rowspan` cell occupies that many rows. The text sits in the first row, and
+later rows in the span get an empty cell in that column. A nested `<table>`
+is a table of its own. Its rows are not mixed into the parent row, and the
+parent cell does not include the nested table’s text.
+
+If the selected table is not in the input, the stage writes nothing.
+
+### Take the first table
+
+`examples\tables.html` is two small tables. The first has a caption, a
+header row, and two cities:
+
+```text
+pipe "< examples\tables.html | htmltable | console"
+```
+
+```text
+City	Country
+Oslo	Norway
+Stockholm	Sweden
+```
+
+The cells are separated by a tab. `SPEC FIELDSEPARATOR TAB` reads each
+cell as a field. This command puts an `@` between the city and the
+country so the break is easy to see:
+
+```text
+pipe "< examples\tables.html | htmltable | spec fieldseparator tab field 1 1 /@/ next field 2 next | console"
+```
+
+```text
+City@Country
+Oslo@Norway
+Stockholm@Sweden
+```
+
+### Pick a table by number or by text
+
+`SEPARATOR @` writes `@` between cells. Table 2 is the Other cities table:
+
+```text
+pipe "< examples\tables.html | htmltable 2 separator @ | console"
+```
+
+```text
+Leeds@United Kingdom
+Fish & chips@a staple
+```
+
+`CONTAINING /Other/` finds the same table from its caption:
+
+```text
+pipe "< examples\tables.html | htmltable containing /Other/ separator @ | console"
+```
+
+```text
+Leeds@United Kingdom
+Fish & chips@a staple
+```
+
+`ALL` writes both tables, with one empty record between them:
+
+```text
+pipe "< examples\tables.html | htmltable all separator @ | console"
+```
+
+```text
+City@Country
+Oslo@Norway
+Stockholm@Sweden
+
+Leeds@United Kingdom
+Fish & chips@a staple
+```
+
+### Drop the header row
+
+`NOHEADER` drops the `<thead>` row. The two city rows remain:
+
+```text
+pipe "< examples\tables.html | htmltable noheader separator @ | console"
+```
+
+```text
+Oslo@Norway
+Stockholm@Sweden
+```
+
+### Write CSV for the CSV stage
+
+`CSV` quotes a comma or a quote inside a cell. The first row is the header,
+so `CSV` after `HTMLTABLE CSV` turns each later row into a JSON object.
+The header cells are `City` and `Country`, and those names are the fields:
+
+```text
+pipe "< examples\tables.html | htmltable csv | csv | spec $City 1 / in / next $Country next | console"
+```
+
+```text
+Oslo in Norway
+Stockholm in Sweden
+```
+
+### Footnotes, breaks, entities, colspan, and a nested table
+
+`examples\table-cells.html` is one table with a footnote marker, a
+character reference, a `<br>`, a `colspan`, and a nested table.
+
+```text
+pipe "< examples\table-cells.html | htmltable separator @ | console"
+```
+
+```text
+Oslo@Fish & chips@Oslo Norway
+line break@wide@
+outer@side@
+```
+
+The `[1]` footnote is gone. `&amp;` is `&`, and `&nbsp;` is a space.
+`line<br>break` is `line break`. The wide cell occupies two columns, so
+the third cell on that row is empty. The nested table is not mixed into
+`outer`; it is table 2:
+
+```text
+pipe "< examples\table-cells.html | htmltable 2 | console"
+```
+
+```text
+inner
+```
+
+`REFERENCES` keeps the footnote marker:
+
+```text
+pipe "< examples\table-cells.html | htmltable references separator @ | console"
+```
+
+```text
+Oslo[1]@Fish & chips@Oslo Norway
+line break@wide@
+outer@side@
+```
+
+### Markup that spans records
+
+`examples\table-span.html` splits a cell across two lines:
+
+```text
+pipe "< examples\table-span.html | htmltable | console"
+```
+
+```text
+Os lo
+```
+
+The two pieces sit in one cell, and the line break collapses to a space.

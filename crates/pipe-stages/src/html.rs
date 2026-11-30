@@ -473,7 +473,7 @@ fn untag_records(records: &[&[u8]], blank: bool) -> Vec<Vec<u8>> {
     records.iter().map(|r| state.feed(r)).collect()
 }
 
-fn decode_record(input: &[u8], nbsp_blank: bool) -> Vec<u8> {
+pub(crate) fn decode_record(input: &[u8], nbsp_blank: bool) -> Vec<u8> {
     let mut out = Vec::with_capacity(input.len());
     let mut i = 0;
     while i < input.len() {
