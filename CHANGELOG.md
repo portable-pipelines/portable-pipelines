@@ -14,8 +14,8 @@ stage makes web requests from a pipeline. `UNTAG`, `HTMLDECODE`, and
 `HTMLENCODE` strip markup and convert HTML character references.
 `HTMLTABLE` turns an HTML table into records. The workspace Rust version
 is 1.85. Reset layout applies on the next frame so the window stays
-open. After the window is open, a panic is shown once and is not
-treated as a graphics startup failure.
+open. If the GUI hits an error after it has opened, it shows the
+error once instead of restarting itself in a different graphics mode.
 
 Added:
 
@@ -81,9 +81,8 @@ Fixed:
 - **Reset layout**, reopen, and pin or unpin apply at the start of the
   next frame so the accessibility tree stays valid. On Windows this
   stopped a panic in AccessKit when choosing **View → Reset layout**.
-- After the window is already open, a panic is shown once. **Auto**
-  no longer treats that as wgpu failing to start, and does not
-  relaunch with glow.
+- If the GUI hits an error after it has opened, it shows the error
+  once instead of restarting itself in a different graphics mode.
 
 ## [0.3.4] - 2026-11-25
 

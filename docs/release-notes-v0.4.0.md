@@ -5,9 +5,9 @@ you rearrange the GUI panes, and adds stages that fetch a web page and
 read HTML. `HTTP` makes a request. `HTMLTABLE` turns a table into
 records. `UNTAG`, `HTMLDECODE`, and `HTMLENCODE` strip tags and convert
 character references. The Wikipedia population example fetches the U.S.
-states table and prints the ten largest. `pipe --gui` is the same
-window. `pipe --version` prints `pipe 0.4.0`. The download is still
-`pipe` and `pipe-gui`, plus examples, docs, and (on Windows) Regina.
+states table and prints the ten largest. `pipe --version` prints
+`pipe 0.4.0`. The download is still `pipe` and `pipe-gui`, plus
+examples, docs, and (on Windows) Regina.
 
 ## What this means for you
 
@@ -92,9 +92,8 @@ User guide (tutorial, walkthroughs, reference, glossary, FAQ):
 - Panes can be resized, docked, grouped in tabs, floated, auto-hidden,
   closed, and reopened. **View → Reset layout** restores the default,
   and that change applies on the next frame so the window stays open.
-- After the window is already open, a panic is shown once. **Auto** no
-  longer treats that as wgpu failing to start, and does not relaunch
-  with glow.
+- If the GUI hits an error after it has opened, it shows the error
+  once instead of restarting itself in a different graphics mode.
 - The `HTTP` stage fetches a URL, or one URL per input record.
 - `UNTAG`, `HTMLDECODE`, and `HTMLENCODE` strip markup and convert
   HTML character references.
