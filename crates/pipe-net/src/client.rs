@@ -156,7 +156,12 @@ fn build_agent(timeout: Duration) -> Agent {
         .timeout_global(Some(timeout))
         .timeout_per_call(Some(timeout))
         .tls_config(tls)
-        .user_agent(format!("pipe/{}", env!("CARGO_PKG_VERSION")));
+        .user_agent(format!("pipe/{}", env!("CARGO_PKG_VERSION")))
+        // One response per TCP connection (the mock and many servers send
+        // Connection: close). An idle pooled socket is already shut; reuse
+        // of it was RST on Windows and left 429 retries on macOS.
+        .max_idle_connections(0)
+        .max_idle_connections_per_host(0);
     if let Some(proxy) = ureq::Proxy::try_from_env() {
         builder = builder.proxy(Some(proxy));
     }

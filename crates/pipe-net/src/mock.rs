@@ -210,44 +210,30 @@ fn handle_conn<F>(
 ) where
     F: Fn(&CapturedRequest, u32) -> MockResponse,
 {
-    let _ = stream.set_nodelay(true);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
-    // Serve more than one request on this socket. ureq may retry 429/5xx on
-    // the pooled connection even though we send Connection: close. Dropping
-    // the stream after the first write sent RST on Windows (os error 10054)
-    // and left macOS retry tests looking at the first 429.
-    let mut served = 0u32;
-    loop {
-        if served > 0 {
-            let _ = stream.set_read_timeout(Some(Duration::from_millis(250)));
-        }
-        let req = match read_request(&mut stream) {
-            Some(r) => r,
-            None => break,
-        };
-        served += 1;
-        let n = {
-            let mut h = hits.lock().expect("hits");
-            let e = h.entry(format!("{} {}", req.method, req.path)).or_insert(0);
-            *e += 1;
-            *e
-        };
-        {
-            log.lock().expect("mock log").push(req.clone());
-        }
-        let resp = handler(&req, n);
-        if !resp.delay.is_zero() {
-            thread::sleep(resp.delay);
-        }
-        if write_response(&mut stream, &resp).is_err() {
-            break;
-        }
+    let req = match read_request(&mut stream) {
+        Some(r) => r,
+        None => return,
+    };
+    let n = {
+        let mut h = hits.lock().expect("hits");
+        let e = h.entry(format!("{} {}", req.method, req.path)).or_insert(0);
+        *e += 1;
+        *e
+    };
+    {
+        log.lock().expect("mock log").push(req.clone());
     }
+    let resp = handler(&req, n);
+    if !resp.delay.is_zero() {
+        thread::sleep(resp.delay);
+    }
+    let _ = write_response(&mut stream, &resp);
+    // FIN rather than dropping the socket. On Windows a drop with unread
+    // bytes sends RST (os error 10054/10053) to a client that is still
+    // reading or about to retry.
     let _ = stream.shutdown(Shutdown::Write);
-    let mut drain = [0u8; 32];
-    let _ = stream.set_read_timeout(Some(Duration::from_millis(20)));
-    let _ = stream.read(&mut drain);
 }
 
 fn read_request(stream: &mut TcpStream) -> Option<CapturedRequest> {
