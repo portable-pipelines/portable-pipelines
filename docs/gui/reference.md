@@ -698,6 +698,9 @@ alone can open the window. `--renderer glow` is the OpenGL path.
   never checked.
 - Connection-point words are session-only; they are not saved in the
   file.
+- Undo and redo for edits on the graph (adding, deleting, moving and
+  connecting stages), with Ctrl+Z / Ctrl+Y (Cmd on macOS) and Edit menu
+  entries, are not in this release.
 - Every specification in this guide is a legal `pipe "…"` pipeline.
   The window is how you watch.
 
