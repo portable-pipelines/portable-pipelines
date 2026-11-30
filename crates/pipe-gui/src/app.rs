@@ -1067,7 +1067,6 @@ impl GuiApp {
 
     fn palette_panel(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Palette").strong());
             ui.label(
                 RichText::new("drag onto the graph")
                     .color(theme::MUTED)
@@ -1420,7 +1419,6 @@ impl GuiApp {
 
     fn source_panel(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Source").strong());
             ui.label(RichText::new("authoritative").color(theme::MUTED).small());
         });
         ui.add_space(4.0);
@@ -1582,7 +1580,6 @@ impl GuiApp {
             ui.memory(|m| m.has_focus(egui::Id::new("pipe-properties-operands")));
         self.sync_properties_draft(operands_focused);
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Properties").strong());
             ui.label(
                 RichText::new("of the selected stage")
                     .color(theme::MUTED)
@@ -2343,7 +2340,6 @@ impl GuiApp {
 
     fn inspector(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Records").strong());
             if let Some(snap) = &self.model.session {
                 ui.label(
                     RichText::new(crate::inspector::live_status_line(snap)).color(theme::MUTED),
@@ -2462,7 +2458,6 @@ impl GuiApp {
         let resp = ui
             .scope_builder(egui::UiBuilder::new().sense(Sense::click()), |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Console and messages").strong());
                     ui.label(
                         RichText::new("CONSOLE output is captured here. CONSOLE stdin is refused.")
                             .small()
@@ -3218,7 +3213,6 @@ impl GuiApp {
             PaneKind::Records => {
                 if self.show_records.grids_on_graph() {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("Records").strong());
                         ui.add(
                             egui::Label::new(
                                 RichText::new(ShowRecords::ON_GRAPH_PANE_HINT)
