@@ -42,6 +42,7 @@ mod greg;
 mod host_cmd;
 mod html;
 mod html_entities;
+mod htmltable;
 #[cfg(feature = "http")]
 mod http_stage;
 mod httpsplit;

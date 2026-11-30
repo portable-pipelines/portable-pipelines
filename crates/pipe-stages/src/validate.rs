@@ -57,6 +57,7 @@ pub fn check_stage_operands(verb: &str, raw: &str) -> Option<Result<(), String>>
         "UNTAG" => Some(crate::html::check_untag(&args)),
         "HTMLDECODE" => Some(crate::html::check_htmldecode(&args)),
         "HTMLENCODE" => Some(crate::html::check_htmlencode(&args)),
+        "HTMLTABLE" => Some(crate::htmltable::check_htmltable(&args)),
         _ => None,
     }
 }
@@ -147,6 +148,13 @@ mod tests {
         err_contains("UNTAG", "BLANK extra", "unrecognized");
         err_contains("HTMLDECODE", "nope", "unrecognized");
         err_contains("HTMLENCODE", "BLANK", "unexpected");
+        ok("HTMLTABLE", "");
+        ok("HTMLTABLE", "2 CONTAINING /Rank/ NOHEADER CSV");
+        ok("htmltable", "all containing /City/ separator @");
+        ok("HTMLTABLE", "TAB");
+        err_contains("HTMLTABLE", "0", "1 or larger");
+        err_contains("HTMLTABLE", "CSV TAB", "cannot be combined");
+        err_contains("HTMLTABLE", "nope", "unrecognized");
     }
 
     #[cfg(feature = "http")]

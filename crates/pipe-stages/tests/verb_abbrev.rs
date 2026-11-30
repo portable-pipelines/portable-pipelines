@@ -190,6 +190,8 @@ fn all_caps_verbs_are_not_invented_abbreviations() {
     assert!(reg.contains("HTMLDECODE"));
     assert!(!reg.contains("HTMLENCOD"));
     assert!(reg.contains("HTMLENCODE"));
+    assert!(!reg.contains("HTMLTABL"));
+    assert!(reg.contains("HTMLTABLE"));
     assert!(reg.contains("64ENCODE"));
     assert!(!reg.contains("64ENCOD"));
     assert!(reg.contains("64DECODE"));

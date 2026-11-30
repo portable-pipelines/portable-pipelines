@@ -261,7 +261,7 @@ fn take_csv_row(input: &str) -> Result<Option<(Vec<String>, String)>, String> {
     Ok(Some((fields, String::new())))
 }
 
-fn write_csv_row(fields: &[&str]) -> String {
+pub(crate) fn write_csv_row(fields: &[&str]) -> String {
     let mut out = String::new();
     for (i, f) in fields.iter().enumerate() {
         if i > 0 {

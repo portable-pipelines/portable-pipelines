@@ -516,7 +516,15 @@ fn new_verbs_are_registered() {
         "DISKSLOW",
         "DISKUPDATE",
     ];
-    let extensions = ["JSON", "CSV", "HTTP", "UNTAG", "HTMLDECODE", "HTMLENCODE"];
+    let extensions = [
+        "JSON",
+        "CSV",
+        "HTTP",
+        "UNTAG",
+        "HTMLDECODE",
+        "HTMLENCODE",
+        "HTMLTABLE",
+    ];
     let primaries: Vec<_> = names
         .iter()
         .copied()
@@ -534,4 +542,5 @@ fn new_verbs_are_registered() {
     assert!(reg.contains("UNTAG"));
     assert!(reg.contains("HTMLDECODE"));
     assert!(reg.contains("HTMLENCODE"));
+    assert!(reg.contains("HTMLTABLE"));
 }

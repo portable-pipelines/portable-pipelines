@@ -59,3 +59,63 @@ literal x | untag space | hole
 %% wikipedia-style-pipe-parses
 http get https://en.wikipedia.org/wiki/List_of_U.S._states_and_territories_by_population lines | untag | htmldecode blank | console
 skip: fetches a URL; runnable case is wikipedia-population-top10
+
+%% htmltable-first-table
+< examples/tables.html | htmltable separator @ | console
+=> City@Country / Oslo@Norway / Stockholm@Sweden
+
+%% htmltable-nth-table
+< examples/tables.html | htmltable 2 separator @ | console
+=> Leeds@United Kingdom / "Fish & chips@a staple"
+
+%% htmltable-containing
+< examples/tables.html | htmltable containing /Other/ separator @ | console
+=> Leeds@United Kingdom / "Fish & chips@a staple"
+
+%% htmltable-all
+< examples/tables.html | htmltable all separator @ | console
+=> City@Country / Oslo@Norway / Stockholm@Sweden / "" / Leeds@United Kingdom / "Fish & chips@a staple"
+
+%% htmltable-noheader
+< examples/tables.html | htmltable noheader separator @ | console
+=> Oslo@Norway / Stockholm@Sweden
+
+%% htmltable-csv
+< examples/tables.html | htmltable csv | console
+=> City,Country / Oslo,Norway / Stockholm,Sweden
+
+%% htmltable-csv-into-csv-stage
+< examples/tables.html | htmltable csv | csv | spec $City 1 / in / next $Country next | console
+=> Oslo in Norway / Stockholm in Sweden
+
+%% htmltable-default-tab
+< examples/tables.html | htmltable | spec fieldseparator tab field 1 1 /@/ next field 2 next | console
+=> City@Country / Oslo@Norway / Stockholm@Sweden
+
+%% htmltable-cells-footnotes-br-entities-colspan
+< examples/table-cells.html | htmltable separator @ | console
+=> Oslo@Fish & chips@Oslo Norway / line break@wide@ / outer@side@
+
+%% htmltable-cells-keep-references
+< examples/table-cells.html | htmltable references separator @ | console
+=> Oslo[1]@Fish & chips@Oslo Norway / line break@wide@ / outer@side@
+
+%% htmltable-nested-is-second
+< examples/table-cells.html | htmltable 2 separator @ | console
+=> inner
+
+%% htmltable-markup-spans-records
+< examples/table-span.html | htmltable | console
+=> Os lo
+
+%% htmltable-unrecognized-operand
+literal x | htmltable nope | hole
+=> error: unrecognized operand
+
+%% htmltable-zero-table-number
+literal x | htmltable 0 | hole
+=> error: 1 or larger
+
+%% htmltable-wikipedia-style-pipe-parses
+http get https://en.wikipedia.org/wiki/List_of_U.S._states_and_territories_by_population lines | htmltable | console
+skip: fetches a URL; runnable case is wikipedia-population-top10

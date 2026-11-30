@@ -1,4 +1,4 @@
-//! UNTAG, HTMLDECODE, and HTMLENCODE through the dispatcher.
+//! UNTAG, HTMLDECODE, HTMLENCODE, and HTMLTABLE through the dispatcher.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -128,4 +128,86 @@ fn unknown_stage_still_not_untab() {
     assert_eq!(reg.canonical_name("UNTAG"), Some("UNTAG"));
     assert_eq!(reg.canonical_name("UNTAB"), Some("UNTAB"));
     assert_eq!(reg.canonical_name("UNTA"), None);
+}
+
+#[test]
+fn htmltable_first_nth_containing_and_all() {
+    let html = concat!(
+        "<table><caption>Nordic</caption><tr><td>Oslo</td><td>Norway</td></tr></table>",
+        "<table><caption>Other</caption><tr><td>Leeds</td><td>United Kingdom</td></tr></table>",
+    );
+    assert_eq!(run_verb("HTMLTABLE", &[html], &[]), vec!["Oslo\tNorway"]);
+    assert_eq!(
+        run_verb("HTMLTABLE", &[html], &["2"]),
+        vec!["Leeds\tUnited Kingdom"]
+    );
+    assert_eq!(
+        run_verb("HTMLTABLE", &[html], &["CONTAINING", "/Other/"]),
+        vec!["Leeds\tUnited Kingdom"]
+    );
+    assert_eq!(
+        run_verb("HTMLTABLE", &[html], &["ALL"]),
+        vec!["Oslo\tNorway", "", "Leeds\tUnited Kingdom"]
+    );
+}
+
+#[test]
+fn htmltable_th_td_noheader_nested_tags_br_entities_footnotes() {
+    let html = concat!(
+        "<table><thead><tr><th>City</th><th>Land</th></tr></thead>",
+        "<tr><td><a href=\"/x\">Oslo</a><sup class=\"reference\"><a>[1]</a></sup></td>",
+        "<td>Nor&nbsp;way<br>north</td></tr></table>",
+    );
+    assert_eq!(
+        run_verb("HTMLTABLE", &[html], &[]),
+        vec!["City\tLand", "Oslo\tNor way north"]
+    );
+    assert_eq!(
+        run_verb("HTMLTABLE", &[html], &["NOHEADER"]),
+        vec!["Oslo\tNor way north"]
+    );
+    assert_eq!(
+        run_verb("HTMLTABLE", &[html], &["REFERENCES"]),
+        vec!["City\tLand", "Oslo[1]\tNor way north"]
+    );
+}
+
+#[test]
+fn htmltable_colspan_nested_table_and_spanning_records() {
+    let html = "<table><tr><td colspan=\"2\">wide</td></tr><tr><td>a</td><td>b</td></tr>\
+                <tr><td>outer<table><tr><td>inner</td></tr></table></td><td>side</td></tr></table>";
+    assert_eq!(
+        run_verb("HTMLTABLE", &[html], &[]),
+        vec!["wide\t", "a\tb", "outer\tside"]
+    );
+    assert_eq!(run_verb("HTMLTABLE", &[html], &["2"]), vec!["inner"]);
+    assert_eq!(
+        run_verb(
+            "HTMLTABLE",
+            &["<table><tr><td>Os", "lo</td></tr></table>"],
+            &[]
+        ),
+        vec!["Os lo"]
+    );
+}
+
+#[test]
+fn htmltable_separator_and_csv() {
+    let html = "<table><tr><td>Ann</td><td>x,y</td></tr></table>";
+    assert_eq!(
+        run_verb("HTMLTABLE", &[html], &["SEPARATOR", "@"]),
+        vec!["Ann@x,y"]
+    );
+    assert_eq!(
+        run_verb("HTMLTABLE", &[html], &["CSV"]),
+        vec!["Ann,\"x,y\""]
+    );
+}
+
+#[test]
+fn htmltable_wikipedia_style_pipe_parses() {
+    parse_pipeline(
+        "http get https://en.wikipedia.org/wiki/List_of_U.S._states_and_territories_by_population lines | htmltable | console",
+    )
+    .expect("parse");
 }

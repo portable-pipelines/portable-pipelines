@@ -270,4 +270,5 @@ pub fn register_builtins(r: &mut StageRegistry) {
     r.register("UNTAG", |a| builtins::untag(a));
     r.register("HTMLDECODE", |a| builtins::htmldecode(a));
     r.register("HTMLENCODE", |a| builtins::htmlencode(a));
+    r.register("HTMLTABLE", |a| builtins::htmltable(a));
 }
