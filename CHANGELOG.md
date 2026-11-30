@@ -5,6 +5,8 @@ workspace version in `Cargo.toml`.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-30
+
 The GUI lists your own REXX and Python stages under **My REXX and
 Python stages**. Panes can be resized, docked, floated, auto-hidden,
 closed, and reopened, and the arrangement is remembered. A new `HTTP`
@@ -800,6 +802,7 @@ What ships:
 This release does not publish crates to crates.io. The workspace crates set
 `publish = false` (the `pipe-cli` crate name is already taken there).
 
+[0.4.0]: https://github.com/portable-pipelines/portable-pipelines/compare/v0.3.4...v0.4.0
 [0.3.4]: https://github.com/portable-pipelines/portable-pipelines/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/portable-pipelines/portable-pipelines/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/portable-pipelines/portable-pipelines/compare/v0.3.1...v0.3.2
