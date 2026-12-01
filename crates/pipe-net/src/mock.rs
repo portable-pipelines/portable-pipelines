@@ -5,7 +5,7 @@ use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// One request captured by the mock server.
 #[derive(Clone, Debug)]
@@ -210,30 +210,77 @@ fn handle_conn<F>(
 ) where
     F: Fn(&CapturedRequest, u32) -> MockResponse,
 {
+    let _ = stream.set_nodelay(true);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
-    let req = match read_request(&mut stream) {
-        Some(r) => r,
-        None => return,
-    };
-    let n = {
-        let mut h = hits.lock().expect("hits");
-        let e = h.entry(format!("{} {}", req.method, req.path)).or_insert(0);
-        *e += 1;
-        *e
-    };
-    {
-        log.lock().expect("mock log").push(req.clone());
+    // Serve keep-alive retries on this socket. ureq may retry 429/5xx before
+    // the pooled connection is gone. A blocking read timeout here aborted
+    // in-flight Windows replies (os error 10053); poll with peek instead.
+    loop {
+        let req = match read_request(&mut stream) {
+            Some(r) => r,
+            None => break,
+        };
+        let n = {
+            let mut h = hits.lock().expect("hits");
+            let e = h.entry(format!("{} {}", req.method, req.path)).or_insert(0);
+            *e += 1;
+            *e
+        };
+        {
+            log.lock().expect("mock log").push(req.clone());
+        }
+        let resp = handler(&req, n);
+        if !resp.delay.is_zero() {
+            thread::sleep(resp.delay);
+        }
+        if write_response(&mut stream, &resp).is_err() {
+            break;
+        }
+        if !wait_for_next_request(&mut stream, Duration::from_millis(500)) {
+            break;
+        }
     }
-    let resp = handler(&req, n);
-    if !resp.delay.is_zero() {
-        thread::sleep(resp.delay);
-    }
-    let _ = write_response(&mut stream, &resp);
-    // FIN rather than dropping the socket. On Windows a drop with unread
-    // bytes sends RST (os error 10054/10053) to a client that is still
-    // reading or about to retry.
+    let _ = stream.set_nonblocking(false);
     let _ = stream.shutdown(Shutdown::Write);
+    drain_read(&mut stream);
+}
+
+fn wait_for_next_request(stream: &mut TcpStream, budget: Duration) -> bool {
+    let _ = stream.set_nonblocking(true);
+    let start = Instant::now();
+    let mut buf = [0u8; 1];
+    while start.elapsed() < budget {
+        match stream.peek(&mut buf) {
+            Ok(0) => return false,
+            Ok(_) => {
+                let _ = stream.set_nonblocking(false);
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                return true;
+            }
+            Err(e)
+                if e.kind() == std::io::ErrorKind::WouldBlock
+                    || e.kind() == std::io::ErrorKind::TimedOut
+                    || e.kind() == std::io::ErrorKind::Interrupted =>
+            {
+                thread::sleep(Duration::from_millis(10));
+            }
+            Err(_) => return false,
+        }
+    }
+    false
+}
+
+fn drain_read(stream: &mut TcpStream) {
+    let _ = stream.set_nonblocking(true);
+    let mut buf = [0u8; 256];
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_millis(100) {
+        match stream.read(&mut buf) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {}
+        }
+    }
 }
 
 fn read_request(stream: &mut TcpStream) -> Option<CapturedRequest> {
@@ -291,16 +338,12 @@ fn read_request(stream: &mut TcpStream) -> Option<CapturedRequest> {
 }
 
 fn find_header_end(buf: &[u8]) -> Option<usize> {
-    buf.windows(4)
-        .position(|w| w == b"\r\n\r\n")
-        .map(|i| i + 4)
+    buf.windows(4).position(|w| w == b"\r\n\r\n").map(|i| i + 4)
 }
 
 fn write_response(stream: &mut TcpStream, resp: &MockResponse) -> std::io::Result<()> {
     let mut out = Vec::new();
-    out.extend_from_slice(
-        format!("HTTP/1.1 {} {}\r\n", resp.status, resp.reason).as_bytes(),
-    );
+    out.extend_from_slice(format!("HTTP/1.1 {} {}\r\n", resp.status, resp.reason).as_bytes());
     out.extend_from_slice(b"Connection: close\r\n");
     for (k, v) in &resp.headers {
         out.extend_from_slice(format!("{k}: {v}\r\n").as_bytes());

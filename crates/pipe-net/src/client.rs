@@ -226,10 +226,7 @@ fn resolve_headers(
     Ok(out)
 }
 
-fn collect_headers(
-    headers: &ureq::http::HeaderMap,
-    redactor: &Redactor,
-) -> Vec<(String, String)> {
+fn collect_headers(headers: &ureq::http::HeaderMap, redactor: &Redactor) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for (name, value) in headers.iter() {
         let name_s = name.as_str().to_string();
@@ -497,8 +494,7 @@ mod tests {
             _ => MockResponse::status(404),
         });
         let cancel = std::sync::atomic::AtomicBool::new(false);
-        let (resp, _) =
-            send_with_retry(&client(), &get(&server.url("/wait")), 1, &cancel).unwrap();
+        let (resp, _) = send_with_retry(&client(), &get(&server.url("/wait")), 1, &cancel).unwrap();
         assert_eq!(resp.status, 200);
     }
 
@@ -565,6 +561,30 @@ mod tests {
         assert!(redactor.hides("s3cret-token"));
         let _ = resp;
         std::env::remove_var("PIPE_NET_BEARER");
+    }
+
+    #[test]
+    fn sequential_chunked_then_redirect_on_one_server() {
+        use crate::mock::{MockResponse, MockServer};
+        let server = MockServer::spawn(|req, _| match req.path.as_str() {
+            "/chunk" => MockResponse::chunked(200, b"hello world".to_vec()),
+            "/go" => MockResponse::redirect("/json"),
+            "/json" => MockResponse::json(200, r#"{"city":"Boston"}"#),
+            "/missing" => MockResponse::text(404, "nope"),
+            _ => MockResponse::status(404),
+        });
+        let client = client();
+        let (chunk, _) = client.send(&get(&server.url("/chunk"))).unwrap();
+        assert_eq!(chunk.body, b"hello world");
+        let (bounced, _) = client.send(&get(&server.url("/go"))).unwrap();
+        assert_eq!(bounced.status, 200);
+        assert!(std::str::from_utf8(&bounced.body)
+            .unwrap()
+            .contains("Boston"));
+        let missing = client.send(&get(&server.url("/missing"))).unwrap();
+        assert_eq!(missing.0.status, 404);
+        let (ok, _) = client.send(&get(&server.url("/json"))).unwrap();
+        assert_eq!(ok.status, 200);
     }
 
     #[test]
