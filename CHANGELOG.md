@@ -5,6 +5,11 @@ workspace version in `Cargo.toml`.
 
 ## [Unreleased]
 
+Connecting stages on the graph is easier: connection points paint a
+larger handle, the nearest point lights up on hover, a press stays
+large when you Fit, and you can release on a stage box as well as on
+a point. A missed drop on empty canvas no longer disconnects.
+
 ## [0.4.0] - 2026-11-30
 
 The GUI lists your own REXX and Python stages under **My REXX and

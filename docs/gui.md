@@ -96,10 +96,10 @@ stages you have placed (`literal apple`).*
 shift to make room. Source becomes a one-line pipe (`literal apple |
 locate | console`).*
 
-![Wiring LOCATE’s unmatched output to HOLE: both connection points light up gold, and Source shows ENDCHAR and a label.](gui/images/multistream-wire.png)
+![Wiring LOCATE’s unmatched output to HOLE: both connection points and the HOLE box light up gold, with a Release to connect hint on the gold line, and Source shows ENDCHAR and a label.](gui/images/multistream-wire.png)
 
-*Drag from one connection point to another to wire a secondary stream.
-Source writes the label and `(ENDCHAR ?)`.*
+*Press a connection point and drag to another stage. Release on the
+point or on the box. Source writes the label and `(ENDCHAR ?)`.*
 
 ![After deleting LOCATE from a three-stage pipe: LITERAL reconnects to CONSOLE.](gui/images/delete-reconnect.png)
 
@@ -264,9 +264,10 @@ Python stages, and my pipes. Headings start collapsed; click to expand
 (this session only). Drag a stage onto the empty graph to start
 a pipe. Drag it near another stage to light up a connection point and
 wire them. Drop it on a connection to splice it in between; neighbors
-on that row shift to make room. Drag from one connection point to
-another to wire a secondary stream. Source writes a one-line pipe, or
-labels and `(ENDCHAR ?)` when a secondary stream is used.
+on that row shift to make room. Press a connection point and drag to
+another stage to wire a secondary stream; you can release on the point
+or on the box. Source writes a one-line pipe, or labels and
+`(ENDCHAR ?)` when a secondary stream is used.
 
 **My REXX and Python stages** lists the `.rexx`, `.rex`, and `.py`
 files in your scripts folder. The default folder is
@@ -305,9 +306,11 @@ squiggled here the same way as in Source
 
 **Graph** (center). Stage boxes, connections, in/out badges, and marks.
 Unused catalog connection points are hollow. Drag from the palette to
-place stages; connection points light up as you near them. Drag from a
-point to another point to connect a stream. Delete a stage and, when
-the join is unambiguous, its input reconnects to its output.
+place stages; connection points light up as you near them. Press a
+connection point — it lights up as you hover — and drag to another
+stage to connect a stream. Release on the point or anywhere on the
+box. A drop on empty canvas cancels. Delete a stage and, when the join
+is unambiguous, its input reconnects to its output.
 
 **Records** (under the graph). With **Show records** set to **In Records
 pane** (the default), this is the home for record grids. A run summary

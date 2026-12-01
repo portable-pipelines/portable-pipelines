@@ -213,9 +213,13 @@ stage and choose **Delete this stage**, or press Delete when the graph
 has the selection and Source is not focused. If that stage had one
 incoming connection and one outgoing connection, those ends join.
 
-Drag from one connection point to another to connect them. Drag a
-wired point onto empty canvas, or right-click a connection and choose
-**Disconnect this connection**, to take the stream off. Connection-point
+Press a connection-point circle and drag toward another stage. The
+nearest point lights up as you hover, before you press. Release on a
+point, or anywhere on the other stage’s box, to connect that stream
+(an output drag uses the first free input on the box; an input drag
+uses the first free output). A drop on empty canvas cancels and leaves
+existing connections as they are. Right-click a connection and choose
+**Disconnect this connection** to take the stream off. Connection-point
 words in Properties are still display-only; they do not change Source.
 
 An edit from the palette or a connection stops a run in progress, the
@@ -351,13 +355,15 @@ splice, wire, or delete, neighbors get a normal gap so you do not have
 to press **Auto layout**. Stages with more than one input or output
 spread their connection points so the words do not sit on top of each
 other. Connected streams are named on the connection, not again on the
-point. Boxes stay wide enough for the stage name. Drag from one connection point to another to wire a
-stream, including a secondary one. Source is rewritten as a one-line
-pipe, or with labels and `(ENDCHAR ?)` when a secondary stream is
-used. Right-click a stage: **Delete this stage**. Delete / Backspace
-does the same when Source is not focused. If the stage had one input
-and one output, those ends join. Right-click a connection:
-**Disconnect this connection**.
+point. Boxes stay wide enough for the stage name. Press a connection
+point and drag to another stage to wire a stream, including a
+secondary one: the other box lights up when the drop will connect, and
+you can release on the point or on the box. Source is rewritten as a
+one-line pipe, or with labels and `(ENDCHAR ?)` when a secondary stream
+is used. A missed drop on empty canvas does not disconnect. Right-click
+a stage: **Delete this stage**. Delete / Backspace does the same when
+Source is not focused. If the stage had one input and one output, those
+ends join. Right-click a connection: **Disconnect this connection**.
 
 **Fit** recenters the camera on the current layout (including any
 drags) without shrinking titles unreadably.
@@ -642,8 +648,8 @@ Mouse:
 | Pinch | Zoom on the pointer |
 | Drag a stage | Move it (this session; Auto layout on Open or Auto layout) |
 | Drag a palette name onto the graph | Place or splice that stage |
-| Drag from one connection point to another | Wire that stream |
-| Drag a wired connection point onto empty canvas | Disconnect that stream |
+| Drag from one connection point to another stage | Wire that stream (release on a point or on the box) |
+| Drop a connection drag on empty canvas | Cancel; existing connections stay |
 | Click a stage or connection | Select; show its grids in Records; highlight Source |
 | Hover a stage or connection | Short peek (name, clause, status, counts) |
 | Hover an in/out badge | Tooltip |

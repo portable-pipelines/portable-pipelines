@@ -11,12 +11,11 @@ use pipe_core::SessionStatus;
 use pipe_stages::{catalog_lookup, is_language_stage_verb, NodeKind, PaletteGroup, StageRegistry};
 
 use crate::dock::{self, DockPreset, LayoutAction, PaneKind, WorkspaceLayout, AUTO_HIDE_STRIP};
-use crate::edit::{self, DragTargetKind, DropTarget, WireEnd};
+use crate::edit::{self, DragTargetKind, DropTarget, WireDrop, WireEnd, WireGesture};
 use crate::files::{browse_start_dir, ensure_pipe_extension, list_dir, native_open, native_save};
 use crate::graph::{
-    edge_is_related, ellipsize_label, hit_edge_route, hit_node, hit_port, node_is_related,
-    route_all, route_label_anchor, stream_caption, GraphView, LayoutDirection, LABEL_ELLIPSIS,
-    NODE_H, NODE_W,
+    edge_is_related, ellipsize_label, hit_edge_route, hit_node, node_is_related, route_all,
+    route_label_anchor, stream_caption, GraphView, LayoutDirection, LABEL_ELLIPSIS, NODE_H, NODE_W,
 };
 use crate::hover::{
     hover_bridge, hover_card_bounds, hover_card_fit, hover_card_limit, keep_open, place_adjacent,
@@ -83,6 +82,8 @@ pub struct GuiApp {
     wiring: Option<WireEnd>,
     wire_target: Option<WireEnd>,
     wire_pos: Option<(f32, f32)>,
+    hover_port: Option<WireEnd>,
+    forced_hover_port: Option<String>,
     forced_wire_from: Option<String>,
     forced_wire_to: Option<String>,
     place_on: Option<String>,
@@ -246,6 +247,7 @@ pub struct LaunchCfg {
     pub delete_verb: Option<String>,
     pub wire_from: Option<String>,
     pub wire_to: Option<String>,
+    pub hover_port: Option<String>,
     pub place_on: Option<String>,
     pub layout: Option<LayoutDirection>,
     pub drop_verbs: Option<Vec<String>>,
@@ -394,6 +396,8 @@ impl GuiApp {
             wiring: None,
             wire_target: None,
             wire_pos: None,
+            hover_port: None,
+            forced_hover_port: cfg.hover_port,
             forced_wire_from: cfg.wire_from,
             forced_wire_to: cfg.wire_to,
             place_on: cfg.place_on,
@@ -1291,7 +1295,7 @@ impl GuiApp {
         })
     }
 
-    fn update_wire_drag(&mut self, ui: &Ui, resp: &egui::Response, rect: Rect, view: &GraphView) {
+    fn update_wire_drag(&mut self, ui: &Ui, rect: Rect, view: &GraphView) {
         if let (Some(from_s), Some(to_s)) = (
             self.forced_wire_from.as_deref(),
             self.forced_wire_to.as_deref(),
@@ -1314,33 +1318,26 @@ impl GuiApp {
             self.wire_target = edit::nearest_wire_target(view, gp.x, gp.y, from);
         }
         if ui.input(|i| i.pointer.primary_released()) {
-            let target = self.wire_target;
             let from = self.wiring.take();
+            let pos = self.wire_pos;
             self.wire_target = None;
             self.wire_pos = None;
             let Some(from) = from else {
                 return;
             };
-            self.stop_run_if_editing();
-            if let Some(to) = target {
-                if let Err(e) = self.model.connect_points(from, to) {
-                    self.model.push_log(e);
-                }
-            } else if resp.contains_pointer() {
-                let connected = view.ports.iter().any(|p| {
-                    p.node_index == from.node_index
-                        && p.output == from.output
-                        && p.stream == from.stream
-                        && p.connected
-                });
-                if connected {
-                    if let Err(e) =
-                        self.model
-                            .disconnect_point(from.node_index, from.output, from.stream)
-                    {
+            let drop = if let Some((x, y)) = pos {
+                WireGesture { from }.release(view, x, y)
+            } else {
+                WireDrop::Cancel
+            };
+            match drop {
+                WireDrop::Connect { from, to } => {
+                    self.stop_run_if_editing();
+                    if let Err(e) = self.model.connect_points(from, to) {
                         self.model.push_log(e);
                     }
                 }
+                WireDrop::Cancel => {}
             }
         }
     }
@@ -1377,10 +1374,19 @@ impl GuiApp {
                 rect.top() + self.cam.pan.y + y * self.cam.zoom,
             )
         };
-        painter.line_segment(
-            [to_screen(start.pos.0, start.pos.1), to_screen(end.0, end.1)],
-            Stroke::new(1.6_f32, theme::SELECT),
-        );
+        let a = to_screen(start.pos.0, start.pos.1);
+        let b = to_screen(end.0, end.1);
+        painter.line_segment([a, b], Stroke::new(1.6_f32, theme::SELECT));
+        if self.wire_target.is_some() {
+            let mid = Pos2::new((a.x + b.x) * 0.5, (a.y + b.y) * 0.5);
+            painter.text(
+                mid + Vec2::new(0.0, -10.0),
+                Align2::CENTER_BOTTOM,
+                "Release to connect",
+                FontId::proportional(12.0),
+                theme::SELECT,
+            );
+        }
     }
 
     fn paint_palette_ghost(&self, painter: &egui::Painter, rect: Rect) {
@@ -1811,6 +1817,12 @@ impl GuiApp {
                     if should_apply_graph_nav(pointer, rect, over_preview, false) {
                         if let Some(pos) = pointer {
                             let gp = screen_to_graph(pos, rect, self.cam);
+                            if self.wiring.is_none() && self.current_drag_verb().is_none() {
+                                self.hover_port =
+                                    edit::port_at_pointer(&view, gp.x, gp.y, self.cam.zoom);
+                            } else {
+                                self.hover_port = None;
+                            }
                             let next = if let Some(i) = hit_node(&view, gp.x, gp.y) {
                                 Selection::Node(i)
                             } else if let Some(i) =
@@ -1836,6 +1848,9 @@ impl GuiApp {
                     {
                         self.hover = Selection::None;
                         self.hover_since = None;
+                        if self.wiring.is_none() {
+                            self.hover_port = None;
+                        }
                     }
                     // Bind the node on press. drag_started waits for movement, which can
                     // leave the box and miss the grab. Connection points win over the box.
@@ -1847,14 +1862,11 @@ impl GuiApp {
                     {
                         if let Some(pos) = ui.input(|i| i.pointer.latest_pos()) {
                             let gp = screen_to_graph(pos, rect, self.cam);
-                            if let Some(pi) = hit_port(&view, gp.x, gp.y, 16.0) {
-                                let p = &view.ports[pi];
-                                self.wiring = Some(WireEnd {
-                                    node_index: p.node_index,
-                                    output: p.output,
-                                    stream: p.stream,
-                                });
+                            if let Some(from) = edit::port_at_pointer(&view, gp.x, gp.y, self.cam.zoom)
+                            {
+                                self.wiring = Some(from);
                                 self.wire_pos = Some((gp.x, gp.y));
+                                self.hover_port = None;
                                 self.dragging_node = None;
                                 self.panning = false;
                             } else if let Some(i) = hit_node(&view, gp.x, gp.y) {
@@ -1874,7 +1886,7 @@ impl GuiApp {
                             }
                         }
                     }
-                    self.update_wire_drag(ui, &resp, rect, &view);
+                    self.update_wire_drag(ui, rect, &view);
                     if let Some(i) = self.dragging_node {
                         if resp.dragged_by(PointerButton::Primary) {
                             let delta = resp.drag_delta();
@@ -2240,7 +2252,8 @@ impl GuiApp {
                 fill
             };
             let noted = !self.model.stage_notes(n.index).is_empty();
-            let (stroke_w, stroke_c) = if selected {
+            let wire_lit = self.wire_target.is_some_and(|w| w.node_index == n.index);
+            let (stroke_w, stroke_c) = if selected || wire_lit {
                 (2.4_f32, theme::SELECT)
             } else if noted {
                 (2.4_f32, theme::WARN)
@@ -2321,6 +2334,14 @@ impl GuiApp {
         }
         if let Some(w) = self.wire_target {
             extra_lit.push((w.node_index, w.output, w.stream));
+        }
+        if let Some(w) = self.hover_port {
+            extra_lit.push((w.node_index, w.output, w.stream));
+        }
+        if let Some(spec) = self.forced_hover_port.as_deref() {
+            if let Some(w) = self.resolve_wire_end(spec) {
+                extra_lit.push((w.node_index, w.output, w.stream));
+            }
         }
         paint_connection_points(
             painter,
@@ -3580,21 +3601,17 @@ fn paint_connection_points(
             color = theme::SELECT;
         }
         let pr = if lit {
-            7.0 * zoom.clamp(0.7, 1.3)
+            edit::WIRE_LIT_RADIUS_PX
         } else {
-            3.6 * zoom.clamp(0.7, 1.3)
+            edit::WIRE_HANDLE_RADIUS_PX
         };
         if lit {
             painter.circle_filled(pos, pr + 4.0, color.linear_multiply(0.35));
             painter.circle_stroke(pos, pr, Stroke::new(2.4_f32, color));
         } else if p.connected {
-            painter.circle_stroke(
-                pos,
-                pr + 1.2,
-                Stroke::new(1.0_f32, color.linear_multiply(0.7)),
-            );
+            painter.circle_stroke(pos, pr, Stroke::new(1.6_f32, color.linear_multiply(0.7)));
         } else {
-            painter.circle_stroke(pos, pr, Stroke::new(1.6_f32, color));
+            painter.circle_stroke(pos, pr, Stroke::new(1.8_f32, color));
         }
         // Connected streams are named on the connection, not again on the port.
         if p.connected {
@@ -3610,16 +3627,17 @@ fn paint_connection_points(
             p.word.clone()
         };
         let vertical = view.direction.is_vertical();
+        let label_gap = edit::WIRE_HANDLE_RADIUS_PX + 4.0;
         let (align, offset) = if vertical {
             if p.output {
-                (Align2::CENTER_TOP, Vec2::new(0.0, 8.0 * zoom))
+                (Align2::CENTER_TOP, Vec2::new(0.0, label_gap))
             } else {
-                (Align2::CENTER_BOTTOM, Vec2::new(0.0, -8.0 * zoom))
+                (Align2::CENTER_BOTTOM, Vec2::new(0.0, -label_gap))
             }
         } else if p.output {
-            (Align2::LEFT_CENTER, Vec2::new(8.0 * zoom, 0.0))
+            (Align2::LEFT_CENTER, Vec2::new(label_gap, 0.0))
         } else {
-            (Align2::RIGHT_CENTER, Vec2::new(-8.0 * zoom, 0.0))
+            (Align2::RIGHT_CENTER, Vec2::new(-label_gap, 0.0))
         };
         painter.text(pos + offset, align, text, font.clone(), color);
     }

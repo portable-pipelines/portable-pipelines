@@ -53,6 +53,7 @@ fn main() {
         delete_verb: parsed.delete_verb,
         wire_from: parsed.wire_from,
         wire_to: parsed.wire_to,
+        hover_port: parsed.hover_port,
         place_on: parsed.place_on,
         layout: parsed.layout,
         drop_verbs: parsed.drop_verbs,

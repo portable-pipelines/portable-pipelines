@@ -7,7 +7,8 @@ use pipe_stages::{
 };
 
 use crate::graph::{
-    route_all, GraphView, LayoutDirection, PlacedPort, GAP_X, GAP_Y, NODE_H, NODE_W,
+    hit_node, hit_port, route_all, GraphView, LayoutDirection, PlacedPort, GAP_X, GAP_Y, NODE_H,
+    NODE_W,
 };
 use crate::ids::NodeId;
 use crate::serialize::{
@@ -16,6 +17,14 @@ use crate::serialize::{
 
 /// How close a dragged stage must be, in graph units, to light a target.
 pub const PROXIMITY: f32 = 52.0;
+/// Screen-pixel radius of an idle connection-point handle.
+pub const WIRE_HANDLE_RADIUS_PX: f32 = 12.0;
+/// Screen-pixel radius of a lit or hovered connection-point handle.
+pub const WIRE_LIT_RADIUS_PX: f32 = 15.0;
+/// Press and hover hit radius in screen pixels. Nearest point wins when circles overlap.
+pub const WIRE_PRESS_RADIUS_PX: f32 = 28.0;
+/// Graph-space snap radius while dragging a connection between points.
+pub const WIRE_PROXIMITY: f32 = 96.0;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DropTarget {
@@ -55,6 +64,66 @@ pub struct WireEnd {
     pub node_index: usize,
     pub output: bool,
     pub stream: u32,
+}
+
+impl WireEnd {
+    fn from_port(p: &PlacedPort) -> Self {
+        Self {
+            node_index: p.node_index,
+            output: p.output,
+            stream: p.stream,
+        }
+    }
+}
+
+/// Result of releasing a connection-point drag.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WireDrop {
+    Connect {
+        from: WireEnd,
+        to: WireEnd,
+    },
+    /// Empty canvas, or a drop that did not land on a matching point or box.
+    Cancel,
+}
+
+/// Press / drag / release for wiring two connection points. The GUI and tests
+/// share this so a missed drop never disconnects.
+pub struct WireGesture {
+    pub from: WireEnd,
+}
+
+impl WireGesture {
+    pub fn press(view: &GraphView, x: f32, y: f32, zoom: f32) -> Option<Self> {
+        Some(Self {
+            from: port_at_pointer(view, x, y, zoom)?,
+        })
+    }
+
+    pub fn target(&self, view: &GraphView, x: f32, y: f32) -> Option<WireEnd> {
+        nearest_wire_target(view, x, y, self.from)
+    }
+
+    pub fn release(&self, view: &GraphView, x: f32, y: f32) -> WireDrop {
+        match nearest_wire_target(view, x, y, self.from) {
+            Some(to) => WireDrop::Connect {
+                from: self.from,
+                to,
+            },
+            None => WireDrop::Cancel,
+        }
+    }
+}
+
+/// Graph-space press radius so Fit zoom does not shrink the hit target.
+pub fn wire_press_radius_graph(zoom: f32) -> f32 {
+    WIRE_PRESS_RADIUS_PX / zoom.max(0.2)
+}
+
+/// Nearest connection point within the screen-pixel press radius.
+pub fn port_at_pointer(view: &GraphView, x: f32, y: f32, zoom: f32) -> Option<WireEnd> {
+    let pi = hit_port(view, x, y, wire_press_radius_graph(zoom))?;
+    Some(WireEnd::from_port(&view.ports[pi]))
 }
 
 /// Whether a palette heading is expanded the first time the pane is shown.
@@ -552,26 +621,89 @@ pub fn nearest_target(
 }
 
 pub fn nearest_wire_target(view: &GraphView, x: f32, y: f32, from: WireEnd) -> Option<WireEnd> {
-    let mut best: Option<(f32, WireEnd)> = None;
+    let want_output = !from.output;
+    if let Some(ni) = hit_node(view, x, y) {
+        if ni != from.node_index {
+            if let Some(t) = nearest_matching_on_node(view, x, y, ni, want_output, WIRE_PROXIMITY) {
+                return Some(t);
+            }
+            return first_free_matching(view, ni, want_output);
+        }
+        return None;
+    }
+    nearest_matching_except(view, x, y, from.node_index, want_output, WIRE_PROXIMITY)
+}
+
+/// Lowest-numbered unconnected matching point on `node_index`, or stream 0 if
+/// every matching point is already wired.
+pub fn first_free_matching(
+    view: &GraphView,
+    node_index: usize,
+    want_output: bool,
+) -> Option<WireEnd> {
+    let mut free: Option<&PlacedPort> = None;
+    let mut any: Option<&PlacedPort> = None;
     for p in &view.ports {
-        if p.output == from.output {
+        if p.node_index != node_index || p.output != want_output {
             continue;
         }
-        if p.node_index == from.node_index {
+        if any.map(|a| p.stream < a.stream).unwrap_or(true) {
+            any = Some(p);
+        }
+        if !p.connected && free.map(|a| p.stream < a.stream).unwrap_or(true) {
+            free = Some(p);
+        }
+    }
+    free.or(any).map(WireEnd::from_port)
+}
+
+fn nearest_matching_on_node(
+    view: &GraphView,
+    x: f32,
+    y: f32,
+    node_index: usize,
+    want_output: bool,
+    radius: f32,
+) -> Option<WireEnd> {
+    nearest_matching(view, x, y, want_output, radius, Some(node_index), None)
+}
+
+fn nearest_matching_except(
+    view: &GraphView,
+    x: f32,
+    y: f32,
+    exclude_node: usize,
+    want_output: bool,
+    radius: f32,
+) -> Option<WireEnd> {
+    nearest_matching(view, x, y, want_output, radius, None, Some(exclude_node))
+}
+
+fn nearest_matching(
+    view: &GraphView,
+    x: f32,
+    y: f32,
+    want_output: bool,
+    radius: f32,
+    only_node: Option<usize>,
+    exclude_node: Option<usize>,
+) -> Option<WireEnd> {
+    let mut best: Option<(f32, WireEnd)> = None;
+    for p in &view.ports {
+        if p.output != want_output {
+            continue;
+        }
+        if only_node.is_some_and(|n| p.node_index != n) {
+            continue;
+        }
+        if exclude_node.is_some_and(|n| p.node_index == n) {
             continue;
         }
         let d = dist((x, y), p.pos);
-        if d <= PROXIMITY {
+        if d <= radius {
             let better = best.as_ref().map(|(bd, _)| d < *bd).unwrap_or(true);
             if better {
-                best = Some((
-                    d,
-                    WireEnd {
-                        node_index: p.node_index,
-                        output: p.output,
-                        stream: p.stream,
-                    },
-                ));
+                best = Some((d, WireEnd::from_port(p)));
             }
         }
     }
@@ -987,5 +1119,143 @@ mod tests {
     fn canvas_drop_still_appends() {
         let text = text_after_place("literal apple", "LOCATE", DropTarget::Canvas);
         assert_eq!(text, "literal apple | locate");
+    }
+
+    fn view_with_ports(spec: &str) -> (PipelineTopology, GraphView) {
+        use crate::graph::{attach_connection_points, layout};
+        let t = topo(spec);
+        let flags = vec![crate::graph::NodeFlags::default(); t.nodes.len()];
+        let mut view = layout(&t, &flags);
+        attach_connection_points(&mut view, &|_, _, _, _| String::new());
+        (t, view)
+    }
+
+    fn locate_unmatched_and_hole(
+        view: &GraphView,
+    ) -> (&crate::graph::PlacedPort, &crate::graph::PlacedNode) {
+        let loc = view.nodes.iter().find(|n| n.verb == "LOCATE").unwrap();
+        let unmatched = view
+            .ports
+            .iter()
+            .find(|p| p.node_index == loc.index && p.output && p.stream == 1)
+            .unwrap();
+        let hole = view.nodes.iter().find(|n| n.verb == "HOLE").unwrap();
+        (unmatched, hole)
+    }
+
+    const UNCONNECTED: &str = "(ENDCHAR ?) literal apple | locate /ap/ | console ? hole";
+    const CONNECTED: &str = "(ENDCHAR ?) literal apple | L: locate /ap/ | console ? L: | hole";
+
+    fn apply_wire_drop(m: &mut crate::model::GuiModel, drop: WireDrop) {
+        match drop {
+            WireDrop::Connect { from, to } => m.connect_points(from, to).unwrap(),
+            WireDrop::Cancel => {}
+        }
+    }
+
+    #[test]
+    fn pointer_ring_to_ring_connects() {
+        let mut m = crate::model::GuiModel::new(std::env::temp_dir());
+        m.set_text(UNCONNECTED.into());
+        let view = m.graph.as_ref().unwrap().clone();
+        let (unmatched, hole) = locate_unmatched_and_hole(&view);
+        let hin = view
+            .ports
+            .iter()
+            .find(|p| p.node_index == hole.index && !p.output)
+            .unwrap();
+        let g = WireGesture::press(&view, unmatched.pos.0, unmatched.pos.1, 0.74).unwrap();
+        match g.release(&view, hin.pos.0, hin.pos.1) {
+            d @ WireDrop::Connect { .. } => apply_wire_drop(&mut m, d),
+            WireDrop::Cancel => panic!("ring drop should connect"),
+        }
+        let text = m.document.text.clone();
+        assert!(text.contains("ENDCHAR"), "{text}");
+        let t2 = inspect_topology(&parse_pipeline(&text).unwrap());
+        assert!(t2.edges.iter().any(|e| {
+            e.writer_stream == 1
+                && t2.nodes[e.writer].verb == "LOCATE"
+                && t2.nodes[e.reader].verb == "HOLE"
+        }));
+    }
+
+    #[test]
+    fn pointer_drop_on_body_connects_first_free_input() {
+        let mut m = crate::model::GuiModel::new(std::env::temp_dir());
+        m.set_text(UNCONNECTED.into());
+        let view = m.graph.as_ref().unwrap().clone();
+        let (unmatched, hole) = locate_unmatched_and_hole(&view);
+        let (cx, cy) = hole.rect.center();
+        let g = WireGesture::press(&view, unmatched.pos.0, unmatched.pos.1, 0.74).unwrap();
+        match g.release(&view, cx, cy) {
+            d @ WireDrop::Connect { to, .. } => {
+                assert_eq!(to.node_index, hole.index);
+                assert!(!to.output);
+                assert_eq!(to.stream, 0);
+                apply_wire_drop(&mut m, d);
+            }
+            WireDrop::Cancel => panic!("body drop should connect"),
+        }
+        let t2 = inspect_topology(&parse_pipeline(&m.document.text).unwrap());
+        assert!(t2
+            .edges
+            .iter()
+            .any(|e| { e.writer_stream == 1 && t2.nodes[e.reader].verb == "HOLE" }));
+    }
+
+    #[test]
+    fn pointer_missed_drop_leaves_connection() {
+        let mut m = crate::model::GuiModel::new(std::env::temp_dir());
+        m.set_text(CONNECTED.into());
+        let before = m.document.text.clone();
+        let view = m.graph.as_ref().unwrap().clone();
+        let (unmatched, _) = locate_unmatched_and_hole(&view);
+        let g = WireGesture::press(&view, unmatched.pos.0, unmatched.pos.1, 0.74).unwrap();
+        apply_wire_drop(&mut m, g.release(&view, 800.0, 600.0));
+        assert_eq!(m.document.text, before);
+        let t2 = inspect_topology(&parse_pipeline(&m.document.text).unwrap());
+        assert!(t2.edges.iter().any(|e| {
+            e.writer_stream == 1
+                && t2.nodes[e.writer].verb == "LOCATE"
+                && t2.nodes[e.reader].verb == "HOLE"
+        }));
+    }
+
+    #[test]
+    fn press_radius_is_screen_pixels_so_fit_zoom_does_not_shrink_it() {
+        let (_t, view) = view_with_ports("literal apple");
+        let out = view
+            .ports
+            .iter()
+            .find(|p| p.output && p.stream == 0)
+            .unwrap();
+        // 20 graph units at 50% zoom is 10 screen px, inside 28 px.
+        let hit = WireGesture::press(&view, out.pos.0, out.pos.1 + 20.0, 0.5);
+        assert!(hit.is_some(), "press radius must stay large at Fit zoom");
+        // 70 graph units at 50% zoom is 35 screen px, outside 28 px.
+        let miss = WireGesture::press(&view, out.pos.0, out.pos.1 + 70.0, 0.5);
+        assert!(miss.is_none(), "press should miss far from the ring");
+    }
+
+    #[test]
+    fn nearest_point_wins_when_press_circles_overlap() {
+        let (_t, view) = view_with_ports(UNCONNECTED);
+        let loc = view.nodes.iter().find(|n| n.verb == "LOCATE").unwrap();
+        let mut outs: Vec<_> = view
+            .ports
+            .iter()
+            .filter(|p| p.node_index == loc.index && p.output)
+            .collect();
+        outs.sort_by(|a, b| a.stream.cmp(&b.stream));
+        assert!(outs.len() >= 2);
+        let a = outs[0];
+        let b = outs[1];
+        // A little toward stream 0 so the overlapping press circles are not a tie.
+        let x = a.pos.0 * 0.6 + b.pos.0 * 0.4;
+        let y = a.pos.1 * 0.6 + b.pos.1 * 0.4;
+        let g = WireGesture::press(&view, x, y, 1.0).unwrap();
+        assert_eq!(g.from.node_index, loc.index);
+        assert_eq!(g.from.output, true);
+        assert_eq!(g.from.stream, a.stream);
     }
 }
