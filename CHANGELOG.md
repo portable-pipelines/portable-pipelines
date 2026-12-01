@@ -10,6 +10,9 @@ larger handle, the nearest point lights up on hover, a press stays
 large when you Fit, and you can release on a stage box as well as on
 a point. A missed drop on empty canvas no longer disconnects.
 
+The mock HTTP server used in tests serves keep-alive retries on the
+same socket and shuts the write half down cleanly.
+
 ## [0.4.0] - 2026-11-30
 
 The GUI lists your own REXX and Python stages under **My REXX and
