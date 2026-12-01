@@ -5,6 +5,10 @@ workspace version in `Cargo.toml`.
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-01
+
+This is a GUI-only usability follow-up. Command-line `pipe` is unchanged.
+
 The GUI undoes and redoes graph edits. Adding a stage, splicing,
 connecting, disconnecting, deleting, moving a box (one step per
 finished drag), and Auto layout all go on the same list, capped at a
@@ -823,6 +827,7 @@ What ships:
 This release does not publish crates to crates.io. The workspace crates set
 `publish = false` (the `pipe-cli` crate name is already taken there).
 
+[0.4.1]: https://github.com/portable-pipelines/portable-pipelines/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/portable-pipelines/portable-pipelines/compare/v0.3.4...v0.4.0
 [0.3.4]: https://github.com/portable-pipelines/portable-pipelines/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/portable-pipelines/portable-pipelines/compare/v0.3.2...v0.3.3
