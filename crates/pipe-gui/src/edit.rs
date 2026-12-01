@@ -18,9 +18,11 @@ use crate::serialize::{
 /// How close a dragged stage must be, in graph units, to light a target.
 pub const PROXIMITY: f32 = 52.0;
 /// Screen-pixel radius of an idle connection-point handle.
-pub const WIRE_HANDLE_RADIUS_PX: f32 = 12.0;
+pub const WIRE_HANDLE_RADIUS_PX: f32 = 9.0;
 /// Screen-pixel radius of a lit or hovered connection-point handle.
-pub const WIRE_LIT_RADIUS_PX: f32 = 15.0;
+pub const WIRE_LIT_RADIUS_PX: f32 = 12.0;
+/// Extra screen pixels beyond the lit radius for the translucent hover halo.
+pub const WIRE_HALO_EXTRA_PX: f32 = 3.0;
 /// Press and hover hit radius in screen pixels. Nearest point wins when circles overlap.
 pub const WIRE_PRESS_RADIUS_PX: f32 = 28.0;
 /// Graph-space snap radius while dragging a connection between points.
@@ -1257,5 +1259,14 @@ mod tests {
         assert_eq!(g.from.node_index, loc.index);
         assert_eq!(g.from.output, true);
         assert_eq!(g.from.stream, a.stream);
+    }
+
+    #[test]
+    fn painted_handles_are_smaller_than_the_press_hit() {
+        assert_eq!(WIRE_HANDLE_RADIUS_PX, 9.0);
+        assert_eq!(WIRE_LIT_RADIUS_PX, 12.0);
+        assert_eq!(WIRE_HALO_EXTRA_PX, 3.0);
+        assert_eq!(WIRE_PRESS_RADIUS_PX, 28.0);
+        assert_eq!(WIRE_PROXIMITY, 96.0);
     }
 }

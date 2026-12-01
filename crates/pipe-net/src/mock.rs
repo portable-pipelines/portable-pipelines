@@ -213,9 +213,15 @@ fn handle_conn<F>(
     let _ = stream.set_nodelay(true);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
-    // Serve keep-alive retries on this socket. ureq may retry 429/5xx before
-    // the pooled connection is gone. A blocking read timeout here aborted
-    // in-flight Windows replies (os error 10053); poll with peek instead.
+    // Serve a follow-up request on this socket when one is already waiting
+    // (macOS sequential tests). Do not sit in a keep-alive wait on Windows:
+    // that aborted in-flight 503 retries (os error 10053). The client does
+    // not pool idle sockets, so a retry opens a new connection.
+    let keep_alive = if cfg!(windows) {
+        Duration::ZERO
+    } else {
+        Duration::from_millis(500)
+    };
     loop {
         let req = match read_request(&mut stream) {
             Some(r) => r,
@@ -237,7 +243,7 @@ fn handle_conn<F>(
         if write_response(&mut stream, &resp).is_err() {
             break;
         }
-        if !wait_for_next_request(&mut stream, Duration::from_millis(500)) {
+        if !wait_for_next_request(&mut stream, keep_alive) {
             break;
         }
     }
@@ -250,7 +256,7 @@ fn wait_for_next_request(stream: &mut TcpStream, budget: Duration) -> bool {
     let _ = stream.set_nonblocking(true);
     let start = Instant::now();
     let mut buf = [0u8; 1];
-    while start.elapsed() < budget {
+    loop {
         match stream.peek(&mut buf) {
             Ok(0) => return false,
             Ok(_) => {
@@ -263,12 +269,14 @@ fn wait_for_next_request(stream: &mut TcpStream, budget: Duration) -> bool {
                     || e.kind() == std::io::ErrorKind::TimedOut
                     || e.kind() == std::io::ErrorKind::Interrupted =>
             {
+                if start.elapsed() >= budget {
+                    return false;
+                }
                 thread::sleep(Duration::from_millis(10));
             }
             Err(_) => return false,
         }
     }
-    false
 }
 
 fn drain_read(stream: &mut TcpStream) {

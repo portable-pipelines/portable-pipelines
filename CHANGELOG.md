@@ -9,9 +9,13 @@ Connecting stages on the graph is easier: connection points paint a
 larger handle, the nearest point lights up on hover, a press stays
 large when you Fit, and you can release on a stage box as well as on
 a point. A missed drop on empty canvas no longer disconnects.
+The painted circles are a little smaller now (about 9 px idle, about
+12 px when lit) so they sit more neatly on the boxes; press, snap,
+and drop-on-box behavior are unchanged.
 
 The mock HTTP server used in tests serves keep-alive retries on the
-same socket and shuts the write half down cleanly.
+same socket and shuts the write half down cleanly. On Windows it
+closes after one response so a 503 retry is not aborted.
 
 ## [0.4.0] - 2026-11-30
 
