@@ -50,6 +50,8 @@ fn main() {
         drag_verb: parsed.drag_verb,
         drag_target: parsed.drag_target,
         apply_place: parsed.apply_place,
+        apply_wire: parsed.apply_wire,
+        undo_once: parsed.undo_once,
         delete_verb: parsed.delete_verb,
         wire_from: parsed.wire_from,
         wire_to: parsed.wire_to,

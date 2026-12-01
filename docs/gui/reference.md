@@ -96,10 +96,11 @@ Console and messages below.
 Drag a pane’s tab to another edge, onto another tab bar to make a tab
 group, or off the window to float it. Drag the splitters between panes
 to resize them. The graph cannot be closed. Close any other pane with
-its tab close button, or uncheck it under **View**. **View** lists
-every pane; check a closed pane to open it again. **View → Reset
-layout** restores the default arrangement on the next frame, pins
-every pane, and clears auto-hide.
+its tab close button, or uncheck it under **View**. **Edit** sits next
+to **View** and holds **Undo** and **Redo**. **View** lists every pane;
+check a closed pane to open it again. **View → Reset layout** restores
+the default arrangement on the next frame, pins every pane, and
+clears auto-hide.
 
 Right-click a tab and choose **Unpin (auto-hide)** to collapse that
 pane to a labelled strip on the nearest edge. Click or hover the
@@ -227,6 +228,17 @@ same as typing in Source. Dropped stages stay where you put them for
 this session. **Auto layout** on Open or on the button places them
 again. Positions are not saved in the `.pipe` file.
 
+Every graph change that rewrites Source — adding a stage, splicing,
+connecting, disconnecting, deleting, moving a box, and Auto layout —
+can be undone. **Edit → Undo** names the last change, for example
+**Undo Connect** or **Undo Move LOCATE**. **Redo** names the change it
+would put back. A new edit after undo forgets the redo list. The
+window keeps about a hundred of those steps. Typing in Source or in
+Properties operands joins the same list when you leave that field, as
+one **Edit Source** or **Edit LOCATE operands** step, so a stretch of
+typing is not a hundred tiny undos. While the caret is in those
+fields, Ctrl+Z and Ctrl+Y stay with the text field.
+
 Pipes that use pipe input or pipe output connectors (`*:`) are not
 rewritten from the graph yet.
 
@@ -340,10 +352,11 @@ you do not need to click first. Shift+wheel scrolls the graph horizontally.
 Ctrl+wheel (and ⌘+wheel on macOS) zooms, anchored at the pointer. A
 touchpad two-finger scroll pans in both directions; pinch zooms.
 **Zoom −** / **Zoom +** still work. Drag a stage to
-reposition it; connections follow. The placed position is for this
-session only and is not written to the file. Click (no
-drag) still selects the stage and syncs the Source highlight. Selected
-or hovered stages highlight their input/output paths and dim the rest.
+reposition it; connections follow. One drag is one undo step. The
+placed position is for this session only and is not written to the
+file. Click (no drag) still selects the stage and syncs the Source
+highlight. Selected or hovered stages highlight their input/output
+paths and dim the rest.
 
 Drag a stage from the **Palette** onto the graph to add it. Connection
 points light up when the dragged stage nears them. Dropping on a
@@ -633,6 +646,8 @@ behaviour, otherwise the embedded subset runs. See
 | Shift+F5 | Stop |
 | Ctrl+S (⌘+S) | Save |
 | Ctrl+O (⌘+O) | Open |
+| Ctrl+Z (⌘Z) | Undo the last graph edit (when a text field is not focused) |
+| Ctrl+Y or Ctrl+Shift+Z (⇧⌘Z) | Redo (when a text field is not focused) |
 | Esc | Close a modal (unsaved, script file, picker) |
 | Delete / Backspace | Delete the selected stage, or disconnect the selected connection (when Source is not focused) |
 
@@ -704,9 +719,6 @@ alone can open the window. `--renderer glow` is the OpenGL path.
   never checked.
 - Connection-point words are session-only; they are not saved in the
   file.
-- Undo and redo for edits on the graph (adding, deleting, moving and
-  connecting stages), with Ctrl+Z / Ctrl+Y (Cmd on macOS) and Edit menu
-  entries, are not in this release.
 - Every specification in this guide is a legal `pipe "…"` pipeline.
   The window is how you watch.
 

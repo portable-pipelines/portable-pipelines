@@ -19,6 +19,17 @@ the point or on the box, and Source then writes a label and
 Delete or the graph menu; when the join is unambiguous, its input
 reconnects to its output.
 
+### How do I undo a change on the graph?
+
+**Edit → Undo**, or Ctrl+Z (⌘Z on a Mac), takes back the last graph
+change: adding a stage, moving one, connecting or disconnecting, or
+deleting. The menu names that change, such as **Undo Connect**.
+**Redo** (Ctrl+Y or Ctrl+Shift+Z) puts it forward again. A new edit
+after undo forgets what you could have redone. While you are typing in
+Source or in Properties, those keys stay with the text field, so the
+field can undo its own typing. Leaving the field records that stretch
+of typing as one step on the same list.
+
 ### Why does a stage show zzz?
 
 zzz (💤) means **idle, waiting for input**. The stage would run if a

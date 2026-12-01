@@ -12,6 +12,7 @@ pub mod edit;
 pub mod field_hints;
 pub mod files;
 pub mod graph;
+pub mod history;
 pub mod hover;
 pub mod ids;
 pub mod inspector;
@@ -68,6 +69,10 @@ pub struct GuiArgs {
     pub drag_target: Option<String>,
     /// Screenshot aid: actually drop `--drag-verb` instead of holding a ghost.
     pub apply_place: bool,
+    /// Screenshot aid: actually connect `--wire-from` to `--wire-to`.
+    pub apply_wire: bool,
+    /// Screenshot aid: undo the last graph edit after other screenshot aids.
+    pub undo_once: bool,
     /// Screenshot aid: delete this verb after the first layout.
     pub delete_verb: Option<String>,
     /// Screenshot aid: hold a wire from `verb:out:N`.
@@ -194,6 +199,12 @@ pub fn parse_gui_args(args: &[String]) -> Result<GuiArgs, String> {
             }
             "--apply-place" => {
                 out.apply_place = true;
+            }
+            "--apply-wire" => {
+                out.apply_wire = true;
+            }
+            "--undo-once" => {
+                out.undo_once = true;
             }
             "--delete-verb" => {
                 i += 1;
@@ -325,7 +336,7 @@ pub fn usage() -> String {
      --auto-run, --auto-step, and --quit-after-ms are for tests: they still abort on Quit.\n\
      --show-unsaved, --show-script, --select-verb NAME, --select-edge N, --edges orthogonal|direct,\n\
      --show-records pane|graph, --hover-verb NAME, --col-widths W,W,…, --edit-to TEXT,\n\
-     --drag-verb NAME, --drag-target port|edge|canvas, --apply-place, --delete-verb NAME,\n\
+     --drag-verb NAME, --drag-target port|edge|canvas, --apply-place, --apply-wire, --undo-once, --delete-verb NAME,\n\
      --wire-from verb:out:N, --wire-to verb:in:N, --hover-port verb:out:N, --place-on verb:out:N, --layout horizontal|vertical,\n\
      --drop-verbs a,b,c, and --pane-layout default|rearranged are screenshot/test aids."
         .into()
@@ -428,6 +439,8 @@ mod arg_tests {
             "--drag-target".into(),
             "port".into(),
             "--apply-place".into(),
+            "--apply-wire".into(),
+            "--undo-once".into(),
             "--delete-verb".into(),
             "LOCATE".into(),
             "--wire-from".into(),
@@ -457,6 +470,8 @@ mod arg_tests {
         assert_eq!(g.drag_verb.as_deref(), Some("LOCATE"));
         assert_eq!(g.drag_target.as_deref(), Some("port"));
         assert!(g.apply_place);
+        assert!(g.apply_wire);
+        assert!(g.undo_once);
         assert_eq!(g.delete_verb.as_deref(), Some("LOCATE"));
         assert_eq!(g.wire_from.as_deref(), Some("locate:out:1"));
         assert_eq!(g.wire_to.as_deref(), Some("hole:in:0"));
