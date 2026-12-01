@@ -5,6 +5,16 @@ workspace version in `Cargo.toml`.
 
 ## [Unreleased]
 
+The GUI undoes and redoes graph edits. Adding a stage, splicing,
+connecting, disconnecting, deleting, moving a box (one step per
+finished drag), and Auto layout all go on the same list, capped at a
+hundred steps. A new edit after undo clears redo. **Edit** sits next
+to **View** with named **Undo** and **Redo** entries and the usual
+shortcuts (Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z; ⌘ on macOS). Those keys
+stay with Source and Properties while a text field is focused.
+Typing in those fields joins the same list when you leave the field,
+as one step, rather than a step per keystroke.
+
 Connecting stages on the graph is easier: connection points paint a
 larger handle, the nearest point lights up on hover, a press stays
 large when you Fit, and you can release on a stage box as well as on

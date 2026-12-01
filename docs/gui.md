@@ -186,14 +186,17 @@ If the window does not open, go to
 
 From the top:
 
-**Title row.** “Portable Pipelines”, then **View**. On the right:
+**Title row.** “Portable Pipelines”, then **Edit**, then **View**. On the right:
 **Open**, **Save**, **Save as**, **Copy as Mermaid**, **Quit**. Open and Save as start in
 the last folder a `.pipe` was opened or saved (the open file’s
 folder if one is already loaded). **Copy as Mermaid** puts the pipe
 currently shown onto the clipboard as Mermaid flowchart text, fenced
 so GitHub can render it. Horizontal layout is left to right; Vertical
-is top to bottom. **View** lists every pane so you can close or reopen
-one, and **Reset layout** restores the default arrangement.
+is top to bottom. **Edit** has **Undo** and **Redo**, named for the
+last graph change (for example **Undo Connect** or **Redo Move
+LOCATE**). They stay greyed until there is something to undo or redo.
+**View** lists every pane so you can close or reopen one, and
+**Reset layout** restores the default arrangement.
 
 **File row.** The path, or `untitled`, with `• unsaved` when the
 text differs from disk. Then **working directory** and **Change**.
@@ -267,7 +270,10 @@ wire them. Drop it on a connection to splice it in between; neighbors
 on that row shift to make room. Press a connection point and drag to
 another stage to wire a secondary stream; you can release on the point
 or on the box. Source writes a one-line pipe, or labels and
-`(ENDCHAR ?)` when a secondary stream is used.
+`(ENDCHAR ?)` when a secondary stream is used. **Edit → Undo** (Ctrl+Z,
+or ⌘Z on a Mac) takes the last of those graph changes back. **Redo**
+(Ctrl+Y or Ctrl+Shift+Z) puts it forward again. While you are typing
+in Source or Properties, those keys stay with the text field.
 
 **My REXX and Python stages** lists the `.rexx`, `.rex`, and `.py`
 files in your scripts folder. The default folder is

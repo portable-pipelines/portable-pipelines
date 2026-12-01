@@ -17,13 +17,16 @@ use crate::graph::{
     edge_is_related, ellipsize_label, hit_edge_route, hit_node, node_is_related, route_all,
     route_label_anchor, stream_caption, GraphView, LayoutDirection, LABEL_ELLIPSIS, NODE_H, NODE_W,
 };
+use crate::history::{edit_shortcut, redo_shortcut_text, undo_shortcut_text, EditShortcut};
 use crate::hover::{
     hover_bridge, hover_card_bounds, hover_card_fit, hover_card_limit, keep_open, place_adjacent,
     pointer_in_rect, RetainInput, GRACE, OPEN_DELAY, PREVIEW_DEFAULT, PREVIEW_FLOOR,
 };
 use crate::ids::NodeId;
 use crate::inspector::ScriptIdentity;
-use crate::model::{GuiModel, PickerKind, Selection, StepIntent, RUN_STARTED, STARTED_AGAIN};
+use crate::model::{
+    GraphSnapshot, GuiModel, PickerKind, Selection, StepIntent, RUN_STARTED, STARTED_AGAIN,
+};
 use crate::preview::{
     edge_hover_peek, edge_sent_count, in_badge_label, out_badge_label, stage_hover_peek, HoverPeek,
     StageBadges,
@@ -57,6 +60,7 @@ pub struct GuiApp {
     panning: bool,
     dragging_node: Option<usize>,
     drag_accum: f32,
+    move_before: Option<GraphSnapshot>,
     hover: Selection,
     context_target: Selection,
     source_sync_span: Option<(usize, usize)>,
@@ -89,6 +93,10 @@ pub struct GuiApp {
     place_on: Option<String>,
     apply_place: bool,
     apply_place_done: bool,
+    apply_wire: bool,
+    apply_wire_done: bool,
+    undo_once: bool,
+    undo_once_done: bool,
     delete_verb: Option<String>,
     delete_applied: bool,
     drop_verbs: Option<Vec<String>>,
@@ -244,6 +252,8 @@ pub struct LaunchCfg {
     pub drag_verb: Option<String>,
     pub drag_target: Option<String>,
     pub apply_place: bool,
+    pub apply_wire: bool,
+    pub undo_once: bool,
     pub delete_verb: Option<String>,
     pub wire_from: Option<String>,
     pub wire_to: Option<String>,
@@ -266,6 +276,7 @@ impl GuiApp {
         } else if let Some(spec) = cfg.spec {
             model.document.text = spec;
             model.reparse();
+            model.mark_baseline();
             model.push_log("loaded specification from the command line (not executed)");
         } else {
             model.push_log(
@@ -279,8 +290,9 @@ impl GuiApp {
         if dir != model.layout_direction {
             model.layout_direction = dir;
             if model.graph.is_some() {
-                model.reset_node_positions();
+                model.reset_node_positions_inner();
             }
+            model.mark_baseline();
         }
         let mut last_folder = crate::settings::load_last_folder();
         if let Some(path) = model.document.path.as_ref() {
@@ -366,6 +378,7 @@ impl GuiApp {
             panning: false,
             dragging_node: None,
             drag_accum: 0.0,
+            move_before: None,
             hover: Selection::None,
             context_target: Selection::None,
             source_sync_span: None,
@@ -403,6 +416,10 @@ impl GuiApp {
             place_on: cfg.place_on,
             apply_place: cfg.apply_place,
             apply_place_done: false,
+            apply_wire: cfg.apply_wire,
+            apply_wire_done: false,
+            undo_once: cfg.undo_once,
+            undo_once_done: false,
             delete_verb: cfg.delete_verb,
             delete_applied: false,
             drop_verbs: cfg.drop_verbs,
@@ -690,6 +707,34 @@ impl eframe::App for GuiApp {
                     self.delete_applied = true;
                 }
             }
+            if self.apply_wire && !self.apply_wire_done {
+                if let (Some(from_s), Some(to_s)) =
+                    (self.forced_wire_from.clone(), self.forced_wire_to.clone())
+                {
+                    if let (Some(from), Some(to)) =
+                        (self.resolve_wire_end(&from_s), self.resolve_wire_end(&to_s))
+                    {
+                        self.stop_run_if_editing();
+                        if let Err(e) = self.model.connect_points(from, to) {
+                            self.model.push_log(e);
+                        }
+                        self.fit_graph = true;
+                    }
+                }
+                self.forced_wire_from = None;
+                self.forced_wire_to = None;
+                self.apply_wire_done = true;
+            }
+            if self.undo_once && !self.undo_once_done {
+                let ready = (!self.apply_place || self.apply_place_done)
+                    && (!self.apply_wire || self.apply_wire_done)
+                    && self.delete_applied;
+                if ready {
+                    self.model.undo();
+                    self.fit_graph = true;
+                    self.undo_once_done = true;
+                }
+            }
         }
         self.drain_worker();
         self.frames = self.frames.saturating_add(1);
@@ -845,6 +890,33 @@ impl eframe::App for GuiApp {
 
 impl GuiApp {
     fn shortcuts(&mut self, ctx: &egui::Context) {
+        let text_focused = ctx.wants_keyboard_input();
+        if !text_focused {
+            self.model.flush_pending();
+        }
+        let edit_keys = ctx.input(|i| {
+            (
+                i.modifiers.command,
+                i.modifiers.shift,
+                i.key_pressed(Key::Z),
+                i.key_pressed(Key::Y),
+            )
+        });
+        match edit_shortcut(
+            edit_keys.0,
+            edit_keys.1,
+            edit_keys.2,
+            edit_keys.3,
+            text_focused,
+        ) {
+            Some(EditShortcut::Undo) => {
+                self.apply_undo();
+            }
+            Some(EditShortcut::Redo) => {
+                self.apply_redo();
+            }
+            None => {}
+        }
         let input = ctx.input(|i| {
             (
                 i.modifiers.command && i.key_pressed(Key::Enter),
@@ -905,6 +977,7 @@ impl GuiApp {
                     .color(theme::TEXT)
                     .strong(),
             );
+            self.edit_menu(ui);
             self.view_menu(ui);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui.button("Quit").clicked() {
@@ -1464,6 +1537,7 @@ impl GuiApp {
                             .layouter(&mut layouter)
                             .show(ui);
                         if output.response.changed() {
+                            self.model.note_text_edit("Edit Source");
                             self.on_source_edited();
                             self.source_sync_span = None;
                         }
@@ -1663,6 +1737,10 @@ impl GuiApp {
                 .show(ui);
             if op_output.response.changed() {
                 self.stop_run_if_editing();
+                self.model.note_text_edit(format!(
+                    "Edit {} operands",
+                    crate::edit::history_stage_name(&verb)
+                ));
                 if let Err(e) = self.model.patch_operands(index, &self.props_operands) {
                     self.model.push_log(e);
                 }
@@ -1757,6 +1835,7 @@ impl GuiApp {
                 });
             }
             if let Some((output, stream, word)) = relabel {
+                self.model.note_text_edit("Rename connection point");
                 self.model.set_stream_label(node_id, output, stream, word);
             }
         });
@@ -1872,6 +1951,7 @@ impl GuiApp {
                             } else if let Some(i) = hit_node(&view, gp.x, gp.y) {
                                 self.dragging_node = Some(i);
                                 self.drag_accum = 0.0;
+                                self.move_before = Some(self.model.snapshot());
                                 self.model.selection = Selection::Node(i);
                                 self.panning = false;
                             } else {
@@ -1898,6 +1978,22 @@ impl GuiApp {
                         }
                     }
                     if resp.drag_stopped() {
+                        if self.drag_accum > 4.0 {
+                            if let Some(before) = self.move_before.take() {
+                                let verb = self
+                                    .dragging_node
+                                    .and_then(|i| {
+                                        self.model.graph.as_ref().and_then(|g| {
+                                            g.nodes.iter().find(|n| n.index == i).map(|n| {
+                                                crate::edit::history_stage_name(&n.verb)
+                                            })
+                                        })
+                                    })
+                                    .unwrap_or_else(|| "stage".into());
+                                self.model.commit_snapshot(format!("Move {verb}"), before);
+                            }
+                        }
+                        self.move_before = None;
                         self.panning = false;
                         self.dragging_node = None;
                         self.drag_accum = 0.0;
@@ -3200,6 +3296,47 @@ impl GuiApp {
                 self.model.close_after_save = false;
             }
         }
+    }
+
+    fn apply_undo(&mut self) {
+        self.stop_run_if_editing();
+        self.model.undo();
+    }
+
+    fn apply_redo(&mut self) {
+        self.stop_run_if_editing();
+        self.model.redo();
+    }
+
+    fn edit_menu(&mut self, ui: &mut Ui) {
+        ui.menu_button("Edit", |ui| {
+            let undo_name = self
+                .model
+                .undo_label()
+                .map(|s| format!("Undo {s}"))
+                .unwrap_or_else(|| "Undo".into());
+            let redo_name = self
+                .model
+                .redo_label()
+                .map(|s| format!("Redo {s}"))
+                .unwrap_or_else(|| "Redo".into());
+            let undo = ui.add_enabled(
+                self.model.can_undo(),
+                egui::Button::new(undo_name).shortcut_text(undo_shortcut_text()),
+            );
+            if undo.clicked() {
+                self.apply_undo();
+                ui.close();
+            }
+            let redo = ui.add_enabled(
+                self.model.can_redo(),
+                egui::Button::new(redo_name).shortcut_text(redo_shortcut_text()),
+            );
+            if redo.clicked() {
+                self.apply_redo();
+                ui.close();
+            }
+        });
     }
 
     fn view_menu(&mut self, ui: &mut Ui) {

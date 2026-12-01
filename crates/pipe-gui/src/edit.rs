@@ -164,6 +164,16 @@ pub fn palette_row_label(verb: &str) -> String {
     }
 }
 
+/// Name shown on Undo/Redo for a stage. Built-ins are uppercase; a script path
+/// keeps its spelling.
+pub fn history_stage_name(verb: &str) -> String {
+    if is_language_stage_verb(verb) {
+        verb.to_string()
+    } else {
+        verb.to_ascii_uppercase()
+    }
+}
+
 pub fn column_pitch() -> f32 {
     NODE_W + GAP_X
 }
@@ -1268,5 +1278,154 @@ mod tests {
         assert_eq!(WIRE_HALO_EXTRA_PX, 3.0);
         assert_eq!(WIRE_PRESS_RADIUS_PX, 28.0);
         assert_eq!(WIRE_PROXIMITY, 96.0);
+    }
+
+    fn apply_shortcut(
+        m: &mut crate::model::GuiModel,
+        command: bool,
+        shift: bool,
+        z: bool,
+        y: bool,
+        text_focused: bool,
+    ) {
+        match crate::history::edit_shortcut(command, shift, z, y, text_focused) {
+            Some(crate::history::EditShortcut::Undo) => {
+                m.undo();
+            }
+            Some(crate::history::EditShortcut::Redo) => {
+                m.redo();
+            }
+            None => {}
+        }
+    }
+
+    #[test]
+    fn pointer_connect_then_ctrl_z_undoes() {
+        let mut m = crate::model::GuiModel::new(std::env::temp_dir());
+        m.set_text(UNCONNECTED.into());
+        m.mark_baseline();
+        let view = m.graph.as_ref().unwrap().clone();
+        let (unmatched, hole) = locate_unmatched_and_hole(&view);
+        let hin = view
+            .ports
+            .iter()
+            .find(|p| p.node_index == hole.index && !p.output)
+            .unwrap();
+        let g = WireGesture::press(&view, unmatched.pos.0, unmatched.pos.1, 0.74).unwrap();
+        apply_wire_drop(&mut m, g.release(&view, hin.pos.0, hin.pos.1));
+        let wired = m.document.text.clone();
+        assert!(wired.contains("ENDCHAR"), "{wired}");
+        assert_ne!(wired, UNCONNECTED);
+        apply_shortcut(&mut m, true, false, true, false, false);
+        assert_eq!(m.document.text, UNCONNECTED);
+        apply_shortcut(&mut m, true, false, false, true, false);
+        assert_eq!(m.document.text, wired);
+    }
+
+    #[test]
+    fn pointer_connect_ctrl_shift_z_redoes_after_undo() {
+        let mut m = crate::model::GuiModel::new(std::env::temp_dir());
+        m.set_text(UNCONNECTED.into());
+        m.mark_baseline();
+        let view = m.graph.as_ref().unwrap().clone();
+        let (unmatched, hole) = locate_unmatched_and_hole(&view);
+        let hin = view
+            .ports
+            .iter()
+            .find(|p| p.node_index == hole.index && !p.output)
+            .unwrap();
+        let g = WireGesture::press(&view, unmatched.pos.0, unmatched.pos.1, 0.74).unwrap();
+        apply_wire_drop(&mut m, g.release(&view, hin.pos.0, hin.pos.1));
+        apply_shortcut(&mut m, true, false, true, false, false);
+        apply_shortcut(&mut m, true, true, true, false, false);
+        let t2 = inspect_topology(&parse_pipeline(&m.document.text).unwrap());
+        assert!(t2.edges.iter().any(|e| {
+            e.writer_stream == 1
+                && t2.nodes[e.writer].verb == "LOCATE"
+                && t2.nodes[e.reader].verb == "HOLE"
+        }));
+    }
+
+    #[test]
+    fn keys_do_not_undo_while_a_text_field_is_focused() {
+        let mut m = crate::model::GuiModel::new(std::env::temp_dir());
+        m.set_text(UNCONNECTED.into());
+        m.mark_baseline();
+        let view = m.graph.as_ref().unwrap().clone();
+        let (unmatched, hole) = locate_unmatched_and_hole(&view);
+        let hin = view
+            .ports
+            .iter()
+            .find(|p| p.node_index == hole.index && !p.output)
+            .unwrap();
+        let g = WireGesture::press(&view, unmatched.pos.0, unmatched.pos.1, 0.74).unwrap();
+        apply_wire_drop(&mut m, g.release(&view, hin.pos.0, hin.pos.1));
+        let wired = m.document.text.clone();
+        apply_shortcut(&mut m, true, false, true, false, true);
+        assert_eq!(m.document.text, wired);
+    }
+
+    #[test]
+    fn pointer_delete_then_undo() {
+        let mut m = crate::model::GuiModel::new(std::env::temp_dir());
+        m.set_text("literal apple | locate /ap/ | console".into());
+        m.mark_baseline();
+        let loc = m
+            .graph
+            .as_ref()
+            .unwrap()
+            .nodes
+            .iter()
+            .find(|n| n.verb == "LOCATE")
+            .unwrap()
+            .index;
+        m.delete_stage(loc).unwrap();
+        apply_shortcut(&mut m, true, false, true, false, false);
+        assert!(m.document.text.to_ascii_lowercase().contains("locate"));
+    }
+
+    #[test]
+    fn pointer_move_then_undo() {
+        let mut m = crate::model::GuiModel::new(std::env::temp_dir());
+        m.set_text("literal apple | console".into());
+        m.mark_baseline();
+        let i = m
+            .graph
+            .as_ref()
+            .unwrap()
+            .nodes
+            .iter()
+            .find(|n| n.verb == "LITERAL")
+            .unwrap()
+            .index;
+        let start = m.graph.as_ref().unwrap().nodes[i].rect.x;
+        let before = m.snapshot();
+        m.nudge_node(i, 40.0, 0.0);
+        m.commit_snapshot("Move LITERAL", before);
+        apply_shortcut(&mut m, true, false, true, false, false);
+        assert!((m.graph.as_ref().unwrap().nodes[i].rect.x - start).abs() < 0.01);
+    }
+
+    #[test]
+    fn pointer_new_edit_after_undo_clears_redo() {
+        let mut m = crate::model::GuiModel::new(std::env::temp_dir());
+        m.set_text(UNCONNECTED.into());
+        m.mark_baseline();
+        let view = m.graph.as_ref().unwrap().clone();
+        let (unmatched, hole) = locate_unmatched_and_hole(&view);
+        let hin = view
+            .ports
+            .iter()
+            .find(|p| p.node_index == hole.index && !p.output)
+            .unwrap();
+        let g = WireGesture::press(&view, unmatched.pos.0, unmatched.pos.1, 0.74).unwrap();
+        apply_wire_drop(&mut m, g.release(&view, hin.pos.0, hin.pos.1));
+        apply_shortcut(&mut m, true, false, true, false, false);
+        assert!(m.can_redo());
+        m.place_from_palette("SPEC", DropTarget::Canvas, None)
+            .unwrap();
+        assert!(!m.can_redo());
+        assert!(m.document.text.to_ascii_lowercase().contains("spec"));
+        assert!(!m.document.text.contains("L:"));
     }
 }

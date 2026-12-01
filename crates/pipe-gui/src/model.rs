@@ -15,6 +15,7 @@ use crate::graph::{
     apply_positions, attach_connection_points, layout_dir, GraphView, LayoutDirection,
     NodePositions,
 };
+use crate::history::EditHistory;
 use crate::ids::{match_stage_ids, NodeId, StageKey};
 use crate::preview::{
     edge_title, run_overview, FocusLabels, RecordFocus, RunOverview, StageBadges,
@@ -28,6 +29,17 @@ pub enum Selection {
     None,
     Node(usize),
     Edge(usize),
+}
+
+/// One restorable graph + Source state.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GraphSnapshot {
+    pub text: String,
+    pub ids: Vec<NodeId>,
+    pub positions: NodePositions,
+    pub selection: Selection,
+    pub stream_labels: HashMap<(NodeId, bool, u32), String>,
+    pub next_node_id: u64,
 }
 
 pub struct GuiModel {
@@ -73,6 +85,9 @@ pub struct GuiModel {
     pub stream_labels: HashMap<(NodeId, bool, u32), String>,
     /// Operand-checker issues on the current (or last valid) graph.
     pub operand_issues: Vec<OperandIssue>,
+    history: EditHistory<GraphSnapshot>,
+    last_recorded: GraphSnapshot,
+    pending_edit: Option<String>,
 }
 
 /// Squiggle target for a stage whose operands failed a checker.
@@ -150,8 +165,19 @@ impl GuiModel {
             about: PipelineAbout::default(),
             stream_labels: HashMap::new(),
             operand_issues: Vec::new(),
+            history: EditHistory::default(),
+            last_recorded: GraphSnapshot {
+                text: String::new(),
+                ids: Vec::new(),
+                positions: NodePositions::new(),
+                selection: Selection::None,
+                stream_labels: HashMap::new(),
+                next_node_id: 1,
+            },
+            pending_edit: None,
         };
         m.reparse();
+        m.mark_baseline();
         m
     }
 
@@ -159,6 +185,9 @@ impl GuiModel {
         self.document = PipeDocument::open(path).map_err(|e| e.to_string())?;
         self.forget_session_layout();
         self.reparse();
+        self.history.clear();
+        self.pending_edit = None;
+        self.mark_baseline();
         self.log
             .push(format!("opened {} (not executed)", path.display()));
         Ok(())
@@ -167,6 +196,140 @@ impl GuiModel {
     pub fn set_text(&mut self, text: String) {
         self.document.text = text;
         self.reparse();
+    }
+
+    pub fn snapshot(&self) -> GraphSnapshot {
+        GraphSnapshot {
+            text: self.document.text.clone(),
+            ids: self
+                .graph
+                .as_ref()
+                .map(|g| g.nodes.iter().map(|n| n.id).collect())
+                .unwrap_or_default(),
+            positions: self.node_positions.clone(),
+            selection: self.selection,
+            stream_labels: self.stream_labels.clone(),
+            next_node_id: self.next_node_id,
+        }
+    }
+
+    pub fn mark_baseline(&mut self) {
+        self.pending_edit = None;
+        self.last_recorded = self.snapshot();
+    }
+
+    pub fn note_text_edit(&mut self, label: impl Into<String>) {
+        if self.pending_edit.is_none() {
+            self.pending_edit = Some(label.into());
+        }
+    }
+
+    pub fn flush_pending(&mut self) {
+        let Some(label) = self.pending_edit.take() else {
+            return;
+        };
+        let after = self.snapshot();
+        self.history
+            .push(label, self.last_recorded.clone(), after.clone());
+        self.last_recorded = after;
+    }
+
+    fn with_edit<T>(
+        &mut self,
+        label: impl Into<String>,
+        f: impl FnOnce(&mut Self) -> Result<T, String>,
+    ) -> Result<T, String> {
+        self.flush_pending();
+        let before = self.snapshot();
+        match f(self) {
+            Ok(v) => {
+                let after = self.snapshot();
+                self.history.push(label.into(), before, after.clone());
+                self.last_recorded = after;
+                Ok(v)
+            }
+            Err(e) => {
+                self.restore(before);
+                Err(e)
+            }
+        }
+    }
+
+    pub fn commit_snapshot(&mut self, label: impl Into<String>, before: GraphSnapshot) {
+        self.flush_pending();
+        let after = self.snapshot();
+        self.history.push(label.into(), before, after.clone());
+        self.last_recorded = after;
+    }
+
+    pub fn restore(&mut self, snap: GraphSnapshot) {
+        self.document.text = snap.text.clone();
+        self.node_positions = snap.positions.clone();
+        self.stream_labels = snap.stream_labels.clone();
+        self.next_node_id = snap.next_node_id;
+        self.selection = snap.selection;
+        self.graph = None;
+        self.reparse();
+        if let Some(view) = self.graph.as_mut() {
+            if view.nodes.len() == snap.ids.len() {
+                for (n, id) in view.nodes.iter_mut().zip(&snap.ids) {
+                    n.id = *id;
+                }
+            }
+            apply_positions(view, &self.node_positions);
+            let labels = &self.stream_labels;
+            attach_connection_points(view, &|id, verb, output, stream| {
+                display_stream_word(labels, id, verb, output, stream)
+            });
+        }
+        self.next_node_id = snap.next_node_id;
+        self.selection = snap.selection;
+        self.last_recorded = snap;
+        self.pending_edit = None;
+    }
+
+    pub fn undo(&mut self) -> bool {
+        self.flush_pending();
+        let Some((_, before)) = self.history.undo() else {
+            return false;
+        };
+        self.restore(before);
+        true
+    }
+
+    pub fn redo(&mut self) -> bool {
+        self.flush_pending();
+        let Some((_, after)) = self.history.redo() else {
+            return false;
+        };
+        self.restore(after);
+        true
+    }
+
+    pub fn can_undo(&self) -> bool {
+        self.history.can_undo() || self.pending_edit.is_some()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        self.history.can_redo()
+    }
+
+    pub fn undo_label(&self) -> Option<&str> {
+        self.pending_edit
+            .as_deref()
+            .or_else(|| self.history.undo_label())
+    }
+
+    pub fn redo_label(&self) -> Option<&str> {
+        self.history.redo_label()
+    }
+
+    pub fn history_len(&self) -> usize {
+        self.history.len()
+    }
+
+    pub fn redo_len(&self) -> usize {
+        self.history.redo_len()
     }
 
     fn forget_session_layout(&mut self) {
@@ -389,6 +552,8 @@ impl GuiModel {
     }
 
     /// Patch one stage's operands in Source. The graph follows on reparse.
+    /// History is recorded by the caller via [`Self::note_text_edit`] so
+    /// typing in Properties coalesces until the field loses focus.
     pub fn patch_operands(&mut self, node_index: usize, new_args: &str) -> Result<(), String> {
         let Some(topo) = &self.topology else {
             return Err("no pipeline to patch".into());
@@ -412,6 +577,22 @@ impl GuiModel {
 
     /// Drop a palette stage onto the graph. Rewrites Source; positions stay session-only.
     pub fn place_from_palette(
+        &mut self,
+        verb: &str,
+        target: crate::edit::DropTarget,
+        drop_pos: Option<(f32, f32)>,
+    ) -> Result<(), String> {
+        let name = crate::edit::history_stage_name(verb);
+        let label = match target {
+            crate::edit::DropTarget::Edge { .. } => format!("Splice {name}"),
+            _ => format!("Add {name}"),
+        };
+        self.with_edit(label, |m| {
+            m.place_from_palette_inner(verb, target, drop_pos)
+        })
+    }
+
+    fn place_from_palette_inner(
         &mut self,
         verb: &str,
         target: crate::edit::DropTarget,
@@ -618,6 +799,18 @@ impl GuiModel {
 
     /// Remove a stage. Neighbors join when the stage has one input and one output.
     pub fn delete_stage(&mut self, node_index: usize) -> Result<(), String> {
+        let verb = self
+            .graph
+            .as_ref()
+            .and_then(|g| g.nodes.iter().find(|n| n.index == node_index))
+            .map(|n| crate::edit::history_stage_name(&n.verb))
+            .unwrap_or_else(|| "stage".into());
+        self.with_edit(format!("Delete {verb}"), |m| {
+            m.delete_stage_inner(node_index)
+        })
+    }
+
+    fn delete_stage_inner(&mut self, node_index: usize) -> Result<(), String> {
         if !self.can_edit_graph() {
             return Err(
                 "this release does not rewrite pipes that use pipe input or pipe output connectors"
@@ -651,6 +844,14 @@ impl GuiModel {
         from: crate::edit::WireEnd,
         to: crate::edit::WireEnd,
     ) -> Result<(), String> {
+        self.with_edit("Connect", |m| m.connect_points_inner(from, to))
+    }
+
+    fn connect_points_inner(
+        &mut self,
+        from: crate::edit::WireEnd,
+        to: crate::edit::WireEnd,
+    ) -> Result<(), String> {
         if !self.can_edit_graph() {
             return Err(
                 "this release does not rewrite pipes that use pipe input or pipe output connectors"
@@ -671,6 +872,17 @@ impl GuiModel {
         output: bool,
         stream: u32,
     ) -> Result<(), String> {
+        self.with_edit("Disconnect", |m| {
+            m.disconnect_point_inner(node_index, output, stream)
+        })
+    }
+
+    fn disconnect_point_inner(
+        &mut self,
+        node_index: usize,
+        output: bool,
+        stream: u32,
+    ) -> Result<(), String> {
         if !self.can_edit_graph() {
             return Err(
                 "this release does not rewrite pipes that use pipe input or pipe output connectors"
@@ -686,6 +898,10 @@ impl GuiModel {
     }
 
     pub fn disconnect_edge(&mut self, edge_index: usize) -> Result<(), String> {
+        self.with_edit("Disconnect", |m| m.disconnect_edge_inner(edge_index))
+    }
+
+    fn disconnect_edge_inner(&mut self, edge_index: usize) -> Result<(), String> {
         if !self.can_edit_graph() {
             return Err(
                 "this release does not rewrite pipes that use pipe input or pipe output connectors"
@@ -711,6 +927,7 @@ impl GuiModel {
     }
 
     /// Rename a connection point for this session only. Empty restores the catalog word.
+    /// History is recorded by the caller via [`Self::note_text_edit`].
     pub fn set_stream_label(&mut self, node_id: NodeId, output: bool, stream: u32, word: String) {
         let verb = self
             .graph
@@ -1099,12 +1316,22 @@ impl GuiModel {
         if self.layout_direction == dir {
             return;
         }
-        self.layout_direction = dir;
-        self.reset_node_positions();
+        let _ = self.with_edit("Auto layout", |m| {
+            m.layout_direction = dir;
+            m.reset_node_positions_inner();
+            Ok(())
+        });
     }
 
     /// Place stages with the automatic layout. Source bytes and wiring are unchanged.
     pub fn reset_node_positions(&mut self) {
+        let _ = self.with_edit("Auto layout", |m| {
+            m.reset_node_positions_inner();
+            Ok(())
+        });
+    }
+
+    pub(crate) fn reset_node_positions_inner(&mut self) {
         if self.parse_error.is_some() {
             self.relayout_current();
             return;
@@ -1153,6 +1380,13 @@ impl GuiModel {
     }
 
     pub fn reset_one_node_position(&mut self, topo_index: usize) {
+        let _ = self.with_edit("Reset position", |m| {
+            m.reset_one_node_position_inner(topo_index);
+            Ok(())
+        });
+    }
+
+    fn reset_one_node_position_inner(&mut self, topo_index: usize) {
         let Some(id) = self.graph.as_ref().and_then(|view| {
             view.nodes
                 .iter()
@@ -2251,5 +2485,169 @@ mod tests {
         );
         assert!(!m.document.text.to_ascii_lowercase().contains("debugger"));
         assert!(!m.document.text.to_ascii_lowercase().contains("lane"));
+    }
+
+    const UNCONNECTED: &str = "(ENDCHAR ?) literal apple | locate /ap/ | console ? hole";
+    const CONNECTED: &str = "(ENDCHAR ?) literal apple | L: locate /ap/ | console ? L: | hole";
+
+    fn connected_locate_to_hole(m: &GuiModel) -> bool {
+        let Some(topo) = &m.topology else {
+            return false;
+        };
+        topo.edges.iter().any(|e| {
+            e.writer_stream == 1
+                && topo.nodes[e.writer].verb == "LOCATE"
+                && topo.nodes[e.reader].verb == "HOLE"
+        })
+    }
+
+    #[test]
+    fn undo_restores_connect_and_redo_puts_it_back() {
+        let mut m = GuiModel::new(std::env::temp_dir());
+        m.set_text(UNCONNECTED.into());
+        m.mark_baseline();
+        let loc = m
+            .graph
+            .as_ref()
+            .unwrap()
+            .nodes
+            .iter()
+            .find(|n| n.verb == "LOCATE")
+            .unwrap()
+            .index;
+        let hole = m
+            .graph
+            .as_ref()
+            .unwrap()
+            .nodes
+            .iter()
+            .find(|n| n.verb == "HOLE")
+            .unwrap()
+            .index;
+        m.connect_points(
+            crate::edit::WireEnd {
+                node_index: loc,
+                output: true,
+                stream: 1,
+            },
+            crate::edit::WireEnd {
+                node_index: hole,
+                output: false,
+                stream: 0,
+            },
+        )
+        .unwrap();
+        assert!(connected_locate_to_hole(&m));
+        assert_eq!(m.undo_label(), Some("Connect"));
+        assert!(m.undo());
+        assert!(!connected_locate_to_hole(&m));
+        assert_eq!(m.redo_label(), Some("Connect"));
+        assert!(m.redo());
+        assert!(connected_locate_to_hole(&m));
+    }
+
+    #[test]
+    fn undo_restores_delete() {
+        let mut m = GuiModel::new(std::env::temp_dir());
+        m.set_text("literal apple | locate /ap/ | console".into());
+        m.mark_baseline();
+        let loc = m
+            .graph
+            .as_ref()
+            .unwrap()
+            .nodes
+            .iter()
+            .find(|n| n.verb == "LOCATE")
+            .unwrap()
+            .index;
+        m.delete_stage(loc).unwrap();
+        assert!(!m.document.text.to_ascii_lowercase().contains("locate"));
+        assert_eq!(m.undo_label(), Some("Delete LOCATE"));
+        m.undo();
+        assert!(m.document.text.to_ascii_lowercase().contains("locate"));
+        assert_eq!(m.document.text, "literal apple | locate /ap/ | console");
+    }
+
+    #[test]
+    fn one_move_is_one_step_and_undo_puts_the_box_back() {
+        let mut m = GuiModel::new(std::env::temp_dir());
+        m.set_text("literal apple | console".into());
+        m.mark_baseline();
+        let i = m
+            .graph
+            .as_ref()
+            .unwrap()
+            .nodes
+            .iter()
+            .find(|n| n.verb == "LITERAL")
+            .unwrap()
+            .index;
+        let before = m.snapshot();
+        let start = m.graph.as_ref().unwrap().nodes[i].rect.x;
+        m.nudge_node(i, 12.0, 0.0);
+        m.nudge_node(i, 18.0, 0.0);
+        m.commit_snapshot("Move LITERAL", before);
+        assert_eq!(m.history_len(), 1);
+        assert!((m.graph.as_ref().unwrap().nodes[i].rect.x - (start + 30.0)).abs() < 0.01);
+        m.undo();
+        assert!((m.graph.as_ref().unwrap().nodes[i].rect.x - start).abs() < 0.01);
+        assert_eq!(m.redo_label(), Some("Move LITERAL"));
+    }
+
+    #[test]
+    fn a_new_edit_after_undo_clears_redo() {
+        let mut m = GuiModel::new(std::env::temp_dir());
+        m.set_text("literal apple | locate /ap/ | console".into());
+        m.mark_baseline();
+        m.place_from_palette("HOLE", crate::edit::DropTarget::Canvas, None)
+            .unwrap();
+        assert!(m.can_undo());
+        m.undo();
+        assert!(m.can_redo());
+        m.place_from_palette("SPEC", crate::edit::DropTarget::Canvas, None)
+            .unwrap();
+        assert!(!m.can_redo());
+        assert_eq!(m.undo_label(), Some("Add SPEC"));
+        assert!(m.document.text.to_ascii_lowercase().contains("spec"));
+        assert!(!m.document.text.to_ascii_lowercase().contains("hole"));
+    }
+
+    #[test]
+    fn source_typing_coalesces_until_flush() {
+        let mut m = GuiModel::new(std::env::temp_dir());
+        m.set_text("literal a".into());
+        m.mark_baseline();
+        m.document.text = "literal apple".into();
+        m.note_text_edit("Edit Source");
+        m.reparse();
+        m.document.text = "literal apple | console".into();
+        m.note_text_edit("Edit Source");
+        m.reparse();
+        assert_eq!(m.history_len(), 0);
+        m.flush_pending();
+        assert_eq!(m.history_len(), 1);
+        assert_eq!(m.undo_label(), Some("Edit Source"));
+        m.undo();
+        assert_eq!(m.document.text, "literal a");
+    }
+
+    #[test]
+    fn history_cap_is_one_hundred() {
+        let mut m = GuiModel::new(std::env::temp_dir());
+        m.place_from_palette("LITERAL", crate::edit::DropTarget::Canvas, None)
+            .unwrap();
+        for i in 0..110 {
+            m.set_text(format!("literal {i}"));
+            m.note_text_edit("Edit Source");
+            m.flush_pending();
+        }
+        assert_eq!(m.history_len(), crate::history::HISTORY_CAP);
+    }
+
+    #[test]
+    fn connected_fixture_is_the_wired_form() {
+        let mut m = GuiModel::new(std::env::temp_dir());
+        m.set_text(CONNECTED.into());
+        assert!(connected_locate_to_hole(&m));
     }
 }
