@@ -14,7 +14,8 @@ The painted circles are a little smaller now (about 9 px idle, about
 and drop-on-box behavior are unchanged.
 
 The mock HTTP server used in tests serves keep-alive retries on the
-same socket and shuts the write half down cleanly.
+same socket and shuts the write half down cleanly. On Windows it
+closes after one response so a 503 retry is not aborted.
 
 ## [0.4.0] - 2026-11-30
 
