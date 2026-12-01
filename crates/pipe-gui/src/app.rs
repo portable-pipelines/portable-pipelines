@@ -3606,7 +3606,11 @@ fn paint_connection_points(
             edit::WIRE_HANDLE_RADIUS_PX
         };
         if lit {
-            painter.circle_filled(pos, pr + 4.0, color.linear_multiply(0.35));
+            painter.circle_filled(
+                pos,
+                pr + edit::WIRE_HALO_EXTRA_PX,
+                color.linear_multiply(0.35),
+            );
             painter.circle_stroke(pos, pr, Stroke::new(2.4_f32, color));
         } else if p.connected {
             painter.circle_stroke(pos, pr, Stroke::new(1.6_f32, color.linear_multiply(0.7)));
