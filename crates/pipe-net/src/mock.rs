@@ -1,11 +1,11 @@
 //! In-process HTTP/1.1 server on 127.0.0.1 for tests. No TLS, no extra crates.
 
 use std::io::{ErrorKind, Read, Write};
-use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// One request captured by the mock server.
 #[derive(Clone, Debug)]
@@ -213,12 +213,19 @@ fn handle_conn<F>(
     let _ = stream.set_nodelay(true);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
-    // One response per TCP connection, matching Connection: close and
-    // max_idle_connections(0). Graceful close is: write, FIN the write
-    // half, then block until the client FINs. Dropping the socket before
-    // that wait is RST on Windows (os error 10053) and macOS (54) while
-    // ureq is still reading a chunked body.
-    if let Some(req) = read_request(&mut stream) {
+    // Serve a follow-up request on this socket when one is already waiting
+    // (macOS sequential tests). Do not sit in a keep-alive wait on Windows:
+    // that aborted in-flight 503 retries (os error 10053).
+    let keep_alive = if cfg!(windows) {
+        Duration::ZERO
+    } else {
+        Duration::from_millis(500)
+    };
+    loop {
+        let req = match read_request(&mut stream) {
+            Some(r) => r,
+            None => break,
+        };
         let n = {
             let mut h = hits.lock().expect("hits");
             let e = h.entry(format!("{} {}", req.method, req.path)).or_insert(0);
@@ -232,14 +239,48 @@ fn handle_conn<F>(
         if !resp.delay.is_zero() {
             thread::sleep(resp.delay);
         }
-        let _ = write_response(&mut stream, &resp);
+        if write_response(&mut stream, &resp).is_err() {
+            break;
+        }
+        if !wait_for_next_request(&mut stream, keep_alive) {
+            break;
+        }
     }
-    let _ = stream.set_nonblocking(false);
-    let _ = stream.shutdown(Shutdown::Write);
+    // Do not shutdown(Write): that FIN raced ureq's chunked decoder
+    // (Peer disconnected / Windows 10053). Leave the socket open until
+    // the client closes, then drop.
     wait_peer_close(&mut stream);
 }
 
+fn wait_for_next_request(stream: &mut TcpStream, budget: Duration) -> bool {
+    let _ = stream.set_nonblocking(true);
+    let start = Instant::now();
+    let mut buf = [0u8; 1];
+    loop {
+        match stream.peek(&mut buf) {
+            Ok(0) => return false,
+            Ok(_) => {
+                let _ = stream.set_nonblocking(false);
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                return true;
+            }
+            Err(e)
+                if e.kind() == ErrorKind::WouldBlock
+                    || e.kind() == ErrorKind::TimedOut
+                    || e.kind() == ErrorKind::Interrupted =>
+            {
+                if start.elapsed() >= budget {
+                    return false;
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+            Err(_) => return false,
+        }
+    }
+}
+
 fn wait_peer_close(stream: &mut TcpStream) {
+    let _ = stream.set_nonblocking(false);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
     let mut buf = [0u8; 256];
     loop {
