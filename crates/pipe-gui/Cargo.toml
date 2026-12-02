@@ -17,8 +17,9 @@ name = "pipe_gui"
 path = "src/lib.rs"
 
 [features]
-default = ["http"]
+default = ["http", "parquet"]
 http = ["pipe-stages/http"]
+parquet = ["pipe-stages/parquet"]
 
 [dependencies]
 pipe-core = { workspace = true }

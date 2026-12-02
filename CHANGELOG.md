@@ -5,6 +5,17 @@ workspace version in `Cargo.toml`.
 
 ## [Unreleased]
 
+- **PARQUET** reader stage, behind the `parquet` cargo feature (on by
+  default, and included in release archives and in pipe-gui). Syntax is
+  `parquet <path> [$column ...]`. It must be the first stage, and it
+  opens the file itself. Each row is one compact JSON object, so `$field`
+  paths work in SPEC, PICK, SORT, LOOKUP, and the rest. An optional list
+  of `$column` names selects columns; a selected column that is missing
+  is null. Rows stream one batch at a time. A missing or unreadable file
+  fails the same way a missing path fails `<`. Official `parquet` crate
+  59.3.x (arrow feature, snappy/gzip/lz4/zstd; not 60.x). User page:
+  [docs/json-and-fields.md](docs/json-and-fields.md).
+
 ## [0.4.1] - 2026-12-01
 
 This is a GUI-only usability follow-up. Command-line `pipe` is unchanged.

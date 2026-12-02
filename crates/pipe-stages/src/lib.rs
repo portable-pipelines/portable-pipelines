@@ -66,6 +66,8 @@ mod not_stage;
 mod overlay;
 mod pad;
 mod parcel;
+#[cfg(feature = "parquet")]
+mod parquet_stage;
 mod pick;
 mod pipcmd;
 pub mod pipeline_cmd;

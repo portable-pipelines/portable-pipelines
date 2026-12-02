@@ -271,4 +271,6 @@ pub fn register_builtins(r: &mut StageRegistry) {
     r.register("HTMLDECODE", |a| builtins::htmldecode(a));
     r.register("HTMLENCODE", |a| builtins::htmlencode(a));
     r.register("HTMLTABLE", |a| builtins::htmltable(a));
+    #[cfg(feature = "parquet")]
+    r.register("PARQUET", |a| builtins::parquet(a));
 }

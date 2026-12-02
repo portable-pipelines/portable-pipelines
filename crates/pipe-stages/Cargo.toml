@@ -9,8 +9,11 @@ publish.workspace = true
 rust-version.workspace = true
 
 [features]
-default = ["http"]
+default = ["http", "parquet"]
 http = ["dep:pipe-net"]
+# Official parquet crate 59.3.x (MSRV 1.85). Codecs: snappy, gzip, lz4, zstd.
+# Brotli is omitted. 60.x is not used.
+parquet = ["dep:parquet", "dep:arrow-array", "dep:arrow-schema"]
 
 [dependencies]
 pipe-core = { workspace = true }
@@ -23,6 +26,15 @@ md-5 = "0.10"
 # JSON-per-row records (experimental portable extension). preserve_order keeps
 # CSV header order and json add/set insertion order. No other serde crates.
 serde_json = { version = "1", features = ["preserve_order"] }
+parquet = { version = "~59.3", default-features = false, features = [
+    "arrow",
+    "snap",
+    "flate2-zlib-rs",
+    "lz4",
+    "zstd",
+], optional = true }
+arrow-array = { version = "~59.3", optional = true }
+arrow-schema = { version = "~59.3", optional = true }
 
 [dev-dependencies]
 pipe-net = { workspace = true, features = ["mock-server"] }

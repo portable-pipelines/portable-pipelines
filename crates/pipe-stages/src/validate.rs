@@ -54,6 +54,8 @@ pub fn check_stage_operands(verb: &str, raw: &str) -> Option<Result<(), String>>
         name if FILE_VERBS.contains(&name) => Some(file_path(&args, name).map(|_| ())),
         #[cfg(feature = "http")]
         "HTTP" => Some(crate::http_stage::check_http(&args)),
+        #[cfg(feature = "parquet")]
+        "PARQUET" => Some(crate::parquet_stage::check_parquet(&args)),
         "UNTAG" => Some(crate::html::check_untag(&args)),
         "HTMLDECODE" => Some(crate::html::check_htmldecode(&args)),
         "HTMLENCODE" => Some(crate::html::check_htmlencode(&args)),
@@ -155,6 +157,18 @@ mod tests {
         err_contains("HTMLTABLE", "0", "1 or larger");
         err_contains("HTMLTABLE", "CSV TAB", "cannot be combined");
         err_contains("HTMLTABLE", "nope", "unrecognized");
+    }
+
+    #[cfg(feature = "parquet")]
+    #[test]
+    fn parquet_operands() {
+        ok("PARQUET", "orders.parquet");
+        ok("PARQUET", "orders.parquet $customer $amount");
+        ok("parquet", "\"my file.parquet\" $qty");
+        ok("PARQUET", "/tmp/x.parquet region");
+        err_contains("PARQUET", "", "path is required");
+        err_contains("PARQUET", "orders.parquet $books.0.title", "top-level");
+        err_contains("PARQUET", "orders.parquet 123", "not a field name");
     }
 
     #[cfg(feature = "http")]

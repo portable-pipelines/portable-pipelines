@@ -15,7 +15,7 @@ pub fn stage_args(verb: &str, raw: &str) -> Vec<StageArg> {
         | "DISKUPDATE" | "<" | ">" | ">>" => {
             file_operands(raw).into_iter().map(StageArg::Word).collect()
         }
-        "FILERAND" | "DISKRAND" | "FILESLOW" | "DISKSLOW" => file_then_words(raw)
+        "FILERAND" | "DISKRAND" | "FILESLOW" | "DISKSLOW" | "PARQUET" => file_then_words(raw)
             .into_iter()
             .map(StageArg::Word)
             .collect(),
@@ -446,6 +446,18 @@ mod tests {
         assert_eq!(
             operands_for_stage("FILEUPDATE", "/tmp/x.txt"),
             vec!["/tmp/x.txt".to_string()]
+        );
+        assert_eq!(
+            operands_for_stage("PARQUET", "/tmp/x.parquet $customer $amount"),
+            vec![
+                "/tmp/x.parquet".to_string(),
+                "$customer".to_string(),
+                "$amount".to_string()
+            ]
+        );
+        assert_eq!(
+            operands_for_stage("PARQUET", "\"/tmp/my file.parquet\" $qty"),
+            vec!["/tmp/my file.parquet".to_string(), "$qty".to_string()]
         );
         assert_eq!(
             operands_for_stage("EOFBACK", "> /tmp/eofback-out.txt"),
