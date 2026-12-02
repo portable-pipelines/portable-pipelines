@@ -213,20 +213,11 @@ fn handle_conn<F>(
     let _ = stream.set_nodelay(true);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
-    // Serve a follow-up request on this socket when one is already waiting
-    // (macOS sequential tests). Do not sit in a keep-alive wait on Windows:
-    // that aborted in-flight 503 retries (os error 10053). The client does
-    // not pool idle sockets, so a retry opens a new connection.
-    let keep_alive = if cfg!(windows) {
-        Duration::ZERO
-    } else {
-        Duration::from_millis(500)
-    };
-    loop {
-        let req = match read_request(&mut stream) {
-            Some(r) => r,
-            None => break,
-        };
+    // One response per TCP connection, matching Connection: close and the
+    // client's max_idle_connections(0). After the body is written, shut the
+    // write half so a chunked client sees a clean FIN instead of a RST
+    // (Windows os error 10053, macOS os error 54).
+    if let Some(req) = read_request(&mut stream) {
         let n = {
             let mut h = hits.lock().expect("hits");
             let e = h.entry(format!("{} {}", req.method, req.path)).or_insert(0);
@@ -240,50 +231,19 @@ fn handle_conn<F>(
         if !resp.delay.is_zero() {
             thread::sleep(resp.delay);
         }
-        if write_response(&mut stream, &resp).is_err() {
-            break;
-        }
-        if !wait_for_next_request(&mut stream, keep_alive) {
-            break;
-        }
+        let _ = write_response(&mut stream, &resp);
     }
     let _ = stream.set_nonblocking(false);
     let _ = stream.shutdown(Shutdown::Write);
     drain_read(&mut stream);
-}
-
-fn wait_for_next_request(stream: &mut TcpStream, budget: Duration) -> bool {
-    let _ = stream.set_nonblocking(true);
-    let start = Instant::now();
-    let mut buf = [0u8; 1];
-    loop {
-        match stream.peek(&mut buf) {
-            Ok(0) => return false,
-            Ok(_) => {
-                let _ = stream.set_nonblocking(false);
-                let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
-                return true;
-            }
-            Err(e)
-                if e.kind() == std::io::ErrorKind::WouldBlock
-                    || e.kind() == std::io::ErrorKind::TimedOut
-                    || e.kind() == std::io::ErrorKind::Interrupted =>
-            {
-                if start.elapsed() >= budget {
-                    return false;
-                }
-                thread::sleep(Duration::from_millis(10));
-            }
-            Err(_) => return false,
-        }
-    }
+    let _ = stream.set_nonblocking(false);
 }
 
 fn drain_read(stream: &mut TcpStream) {
     let _ = stream.set_nonblocking(true);
     let mut buf = [0u8; 256];
     let start = Instant::now();
-    while start.elapsed() < Duration::from_millis(100) {
+    while start.elapsed() < Duration::from_millis(250) {
         match stream.read(&mut buf) {
             Ok(0) | Err(_) => break,
             Ok(_) => {}
