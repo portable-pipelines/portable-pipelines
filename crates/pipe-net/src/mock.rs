@@ -233,11 +233,15 @@ fn handle_conn<F>(
             thread::sleep(resp.delay);
         }
         let _ = write_response(&mut stream, &resp);
-        // Give the client a moment to pull the body before FIN/RST.
-        thread::sleep(Duration::from_millis(20));
     }
     let _ = stream.set_nonblocking(false);
-    let _ = stream.shutdown(Shutdown::Write);
+    // Unix: FIN after the body. Windows: leave the socket open until the
+    // client closes — shutdown(Write) here was RST (os error 10053) on
+    // chunked reads even with SO_LINGER.
+    #[cfg(not(windows))]
+    {
+        let _ = stream.shutdown(Shutdown::Write);
+    }
     drain_read(&mut stream);
     let _ = stream.set_nonblocking(false);
 }
@@ -285,7 +289,12 @@ fn drain_read(stream: &mut TcpStream) {
     let _ = stream.set_nonblocking(true);
     let mut buf = [0u8; 256];
     let start = Instant::now();
-    while start.elapsed() < Duration::from_millis(250) {
+    let budget = if cfg!(windows) {
+        Duration::from_millis(1000)
+    } else {
+        Duration::from_millis(250)
+    };
+    while start.elapsed() < budget {
         match stream.read(&mut buf) {
             Ok(0) | Err(_) => break,
             Ok(_) => {}
