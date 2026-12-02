@@ -1,11 +1,11 @@
 //! In-process HTTP/1.1 server on 127.0.0.1 for tests. No TLS, no extra crates.
 
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// One request captured by the mock server.
 #[derive(Clone, Debug)]
@@ -213,11 +213,11 @@ fn handle_conn<F>(
     let _ = stream.set_nodelay(true);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
-    enable_linger(&stream);
-    // One response per TCP connection, matching Connection: close and the
-    // client's max_idle_connections(0). After the body is written, shut the
-    // write half so a chunked client sees a clean FIN instead of a RST
-    // (Windows os error 10053, macOS os error 54).
+    // One response per TCP connection, matching Connection: close and
+    // max_idle_connections(0). Graceful close is: write, FIN the write
+    // half, then block until the client FINs. Dropping the socket before
+    // that wait is RST on Windows (os error 10053) and macOS (54) while
+    // ureq is still reading a chunked body.
     if let Some(req) = read_request(&mut stream) {
         let n = {
             let mut h = hits.lock().expect("hits");
@@ -235,69 +235,19 @@ fn handle_conn<F>(
         let _ = write_response(&mut stream, &resp);
     }
     let _ = stream.set_nonblocking(false);
-    // Unix: FIN after the body. Windows: leave the socket open until the
-    // client closes — shutdown(Write) here was RST (os error 10053) on
-    // chunked reads even with SO_LINGER.
-    #[cfg(not(windows))]
-    {
-        let _ = stream.shutdown(Shutdown::Write);
-    }
-    drain_read(&mut stream);
-    let _ = stream.set_nonblocking(false);
+    let _ = stream.shutdown(Shutdown::Write);
+    wait_peer_close(&mut stream);
 }
 
-/// Winsock otherwise RST-closes a socket whose send buffer is not yet ACKed
-/// (os error 10053 on chunked bodies). Linger waits for a graceful FIN.
-fn enable_linger(stream: &TcpStream) {
-    #[cfg(windows)]
-    {
-        use std::os::windows::io::AsRawSocket;
-        #[repr(C)]
-        struct Linger {
-            onoff: u16,
-            linger: u16,
-        }
-        const SOL_SOCKET: i32 = 0xffff;
-        const SO_LINGER: i32 = 0x0080;
-        extern "system" {
-            fn setsockopt(
-                s: u64,
-                level: i32,
-                optname: i32,
-                optval: *const core::ffi::c_void,
-                optlen: i32,
-            ) -> i32;
-        }
-        let linger = Linger {
-            onoff: 1,
-            linger: 2,
-        };
-        unsafe {
-            let _ = setsockopt(
-                stream.as_raw_socket(),
-                SOL_SOCKET,
-                SO_LINGER,
-                (&linger as *const Linger).cast(),
-                std::mem::size_of::<Linger>() as i32,
-            );
-        }
-    }
-    let _ = stream;
-}
-
-fn drain_read(stream: &mut TcpStream) {
-    let _ = stream.set_nonblocking(true);
+fn wait_peer_close(stream: &mut TcpStream) {
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
     let mut buf = [0u8; 256];
-    let start = Instant::now();
-    let budget = if cfg!(windows) {
-        Duration::from_millis(1000)
-    } else {
-        Duration::from_millis(250)
-    };
-    while start.elapsed() < budget {
+    loop {
         match stream.read(&mut buf) {
-            Ok(0) | Err(_) => break,
+            Ok(0) => break,
             Ok(_) => {}
+            Err(e) if e.kind() == ErrorKind::Interrupted => {}
+            Err(_) => break,
         }
     }
 }
