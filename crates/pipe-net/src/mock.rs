@@ -213,6 +213,7 @@ fn handle_conn<F>(
     let _ = stream.set_nodelay(true);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
+    enable_linger(&stream);
     // One response per TCP connection, matching Connection: close and the
     // client's max_idle_connections(0). After the body is written, shut the
     // write half so a chunked client sees a clean FIN instead of a RST
@@ -232,11 +233,52 @@ fn handle_conn<F>(
             thread::sleep(resp.delay);
         }
         let _ = write_response(&mut stream, &resp);
+        // Give the client a moment to pull the body before FIN/RST.
+        thread::sleep(Duration::from_millis(20));
     }
     let _ = stream.set_nonblocking(false);
     let _ = stream.shutdown(Shutdown::Write);
     drain_read(&mut stream);
     let _ = stream.set_nonblocking(false);
+}
+
+/// Winsock otherwise RST-closes a socket whose send buffer is not yet ACKed
+/// (os error 10053 on chunked bodies). Linger waits for a graceful FIN.
+fn enable_linger(stream: &TcpStream) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawSocket;
+        #[repr(C)]
+        struct Linger {
+            onoff: u16,
+            linger: u16,
+        }
+        const SOL_SOCKET: i32 = 0xffff;
+        const SO_LINGER: i32 = 0x0080;
+        extern "system" {
+            fn setsockopt(
+                s: u64,
+                level: i32,
+                optname: i32,
+                optval: *const core::ffi::c_void,
+                optlen: i32,
+            ) -> i32;
+        }
+        let linger = Linger {
+            onoff: 1,
+            linger: 2,
+        };
+        unsafe {
+            let _ = setsockopt(
+                stream.as_raw_socket(),
+                SOL_SOCKET,
+                SO_LINGER,
+                (&linger as *const Linger).cast(),
+                std::mem::size_of::<Linger>() as i32,
+            );
+        }
+    }
+    let _ = stream;
 }
 
 fn drain_read(stream: &mut TcpStream) {
