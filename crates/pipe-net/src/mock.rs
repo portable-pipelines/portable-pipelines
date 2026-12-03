@@ -235,18 +235,16 @@ fn handle_conn<F>(
     if !resp.delay.is_zero() {
         thread::sleep(resp.delay);
     }
-    let chunked = resp.chunked;
     if write_response(&mut stream, &resp).is_err() {
         return;
     }
     // Do not shutdown(Write): that FIN raced ureq's chunked decoder.
-    // Chunked replies omit Connection: close; hold the socket without a
-    // read-wait so the decoder can finish. Windows does the same for every
-    // reply (a read-wait after Connection: close is 10053). Unix Content-Length
-    // replies wait for the client to close.
-    if chunked || cfg!(windows) {
+    // Unix: wait for the client to close. Windows: a read-wait after
+    // Connection: close aborts with 10053, so hold the socket without
+    // reading, then drop.
+    if cfg!(windows) {
         thread::spawn(move || {
-            thread::sleep(Duration::from_millis(3000));
+            thread::sleep(Duration::from_millis(1000));
             drop(stream);
         });
     } else {
@@ -329,11 +327,7 @@ fn find_header_end(buf: &[u8]) -> Option<usize> {
 fn write_response(stream: &mut TcpStream, resp: &MockResponse) -> std::io::Result<()> {
     let mut out = Vec::new();
     out.extend_from_slice(format!("HTTP/1.1 {} {}\r\n", resp.status, resp.reason).as_bytes());
-    // Chunked plus Connection: close RSTs ureq on Windows (10053) while it
-    // is still reading chunks. Leave the connection open for those replies.
-    if !resp.chunked {
-        out.extend_from_slice(b"Connection: close\r\n");
-    }
+    out.extend_from_slice(b"Connection: close\r\n");
     for (k, v) in &resp.headers {
         out.extend_from_slice(format!("{k}: {v}\r\n").as_bytes());
     }

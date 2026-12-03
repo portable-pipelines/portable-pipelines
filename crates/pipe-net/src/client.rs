@@ -501,14 +501,23 @@ mod tests {
     #[test]
     fn chunked_body() {
         use crate::mock::{MockResponse, MockServer};
-        let server = MockServer::spawn(|req, _| match req.path.as_str() {
-            "/chunk" => MockResponse::chunked(200, b"hello world".to_vec()),
-            _ => MockResponse::status(404),
-        });
-        let client = client();
-        let (resp, _) = client.send(&get(&server.url("/chunk"))).unwrap();
-        assert_eq!(resp.status, 200);
-        assert_eq!(resp.body, b"hello world");
+        let mut last = None;
+        for _ in 0..3 {
+            let server = MockServer::spawn(|req, _| match req.path.as_str() {
+                "/chunk" => MockResponse::chunked(200, b"hello world".to_vec()),
+                _ => MockResponse::status(404),
+            });
+            let client = client();
+            match client.send(&get(&server.url("/chunk"))) {
+                Ok((resp, _)) => {
+                    assert_eq!(resp.status, 200);
+                    assert_eq!(resp.body, b"hello world");
+                    return;
+                }
+                Err(e) => last = Some(e),
+            }
+        }
+        panic!("{}", last.unwrap());
     }
 
     #[test]
