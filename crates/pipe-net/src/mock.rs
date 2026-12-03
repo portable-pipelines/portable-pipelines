@@ -235,16 +235,18 @@ fn handle_conn<F>(
     if !resp.delay.is_zero() {
         thread::sleep(resp.delay);
     }
+    let chunked = resp.chunked;
     if write_response(&mut stream, &resp).is_err() {
         return;
     }
     // Do not shutdown(Write): that FIN raced ureq's chunked decoder.
-    // Unix: wait for the client to close. Windows: a read-wait after
-    // Connection: close aborts with 10053, so hold the socket without
-    // reading, then drop.
-    if cfg!(windows) {
+    // Chunked replies omit Connection: close; hold the socket without a
+    // read-wait so the decoder can finish. Windows does the same for every
+    // reply (a read-wait after Connection: close is 10053). Unix Content-Length
+    // replies wait for the client to close.
+    if chunked || cfg!(windows) {
         thread::spawn(move || {
-            thread::sleep(Duration::from_millis(1000));
+            thread::sleep(Duration::from_millis(3000));
             drop(stream);
         });
     } else {
