@@ -327,7 +327,11 @@ fn find_header_end(buf: &[u8]) -> Option<usize> {
 fn write_response(stream: &mut TcpStream, resp: &MockResponse) -> std::io::Result<()> {
     let mut out = Vec::new();
     out.extend_from_slice(format!("HTTP/1.1 {} {}\r\n", resp.status, resp.reason).as_bytes());
-    out.extend_from_slice(b"Connection: close\r\n");
+    // Chunked plus Connection: close RSTs ureq on Windows (10053) while it
+    // is still reading chunks. Leave the connection open for those replies.
+    if !resp.chunked {
+        out.extend_from_slice(b"Connection: close\r\n");
+    }
     for (k, v) in &resp.headers {
         out.extend_from_slice(format!("{k}: {v}\r\n").as_bytes());
     }
