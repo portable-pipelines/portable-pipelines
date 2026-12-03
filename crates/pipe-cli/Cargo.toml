@@ -17,8 +17,9 @@ name = "pipe"
 path = "src/main.rs"
 
 [features]
-default = ["http"]
+default = ["http", "parquet"]
 http = ["pipe-stages/http"]
+parquet = ["pipe-stages/parquet"]
 
 [dependencies]
 pipe-core = { workspace = true }

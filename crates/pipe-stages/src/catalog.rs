@@ -1902,6 +1902,19 @@ const CATALOG: &[StageCatalogEntry] = &[
         NONE,
         HTTP_OUT,
     ),
+    #[cfg(feature = "parquet")]
+    entry(
+        "PARQUET",
+        PaletteGroup::DeviceDrivers,
+        0,
+        Some(0),
+        1,
+        Some(1),
+        "PARQUET path [$column ...]",
+        "Reads a Parquet file and writes one JSON object record per row. Must be the first stage. Optional $column names select columns; a selected column that is missing is null.",
+        NONE,
+        NONE,
+    ),
     entry(
         "JSON",
         PaletteGroup::FiltersAndReformatting,
@@ -2136,6 +2149,18 @@ mod tests {
         assert_eq!(e.outputs.max, Some(2));
         assert_eq!(default_stream_word(e, true, 0), Some("ok"));
         assert_eq!(default_stream_word(e, true, 1), Some("failed"));
+    }
+
+    #[cfg(feature = "parquet")]
+    #[test]
+    fn parquet_is_device_driver_with_one_output() {
+        let e = catalog_entry("PARQUET").unwrap();
+        assert_eq!(e.group, PaletteGroup::DeviceDrivers);
+        assert_eq!(e.inputs.min, 0);
+        assert_eq!(e.inputs.max, Some(0));
+        assert_eq!(e.outputs.min, 1);
+        assert_eq!(e.outputs.max, Some(1));
+        assert!(e.syntax.contains("$column"));
     }
 
     #[test]

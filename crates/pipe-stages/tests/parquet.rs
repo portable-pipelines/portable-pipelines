@@ -1,0 +1,416 @@
+//! PARQUET reader: JSON object records from a columnar file.
+
+#![cfg(feature = "parquet")]
+
+use std::cell::RefCell;
+use std::fs::File;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
+
+use arrow_array::builder::{Int32Builder, ListBuilder, MapBuilder, StringBuilder, StructBuilder};
+use arrow_array::{
+    ArrayRef, BinaryArray, BooleanArray, Date32Array, Decimal128Array, Float64Array, Int32Array,
+    Int64Array, RecordBatch, StringArray, Time32SecondArray, TimestampMillisecondArray,
+    TimestampSecondArray,
+};
+use arrow_schema::{DataType, Field};
+use parquet::arrow::ArrowWriter;
+use parquet::basic::Compression;
+use parquet::file::properties::WriterProperties;
+use pipe_core::{with_pipeline_message_sink, PipelineBuilder, StageCtx};
+use pipe_stages::{run_spec, StageRegistry};
+use serde_json::Value;
+
+fn run_spec_collect(spec: &str) -> Vec<String> {
+    let collected = Rc::new(RefCell::new(Vec::new()));
+    let mut reg = StageRegistry::default();
+    reg.register(">>COLLECT", {
+        let sink_out = Rc::clone(&collected);
+        move |_| pipe_stages::collect_to(Rc::clone(&sink_out))
+    });
+    let full = format!("{spec} | >>COLLECT");
+    let parsed = pipe_parser::parse_pipeline(&full).expect("parse");
+    pipe_stages::run_parsed(&parsed, &reg).unwrap();
+    let result = collected.borrow().clone();
+    result
+}
+
+fn err_of(spec: &str) -> String {
+    run_spec(spec).unwrap_err().to_string()
+}
+
+fn temp_path(label: &str) -> PathBuf {
+    std::env::temp_dir().join(format!(
+        "portable-pipelines-parquet-{label}-{}.parquet",
+        std::process::id()
+    ))
+}
+
+fn write_batch(path: &Path, batch: RecordBatch, max_row_group: Option<usize>) {
+    let file = File::create(path).unwrap();
+    let mut props = WriterProperties::builder().set_compression(Compression::SNAPPY);
+    if let Some(n) = max_row_group {
+        props = props.set_max_row_group_row_count(Some(n));
+    }
+    let mut writer = ArrowWriter::try_new(file, batch.schema(), Some(props.build())).unwrap();
+    writer.write(&batch).unwrap();
+    writer.close().unwrap();
+}
+
+fn orders_batch() -> RecordBatch {
+    RecordBatch::try_from_iter([
+        (
+            "customer",
+            Arc::new(StringArray::from(vec!["Ann", "Ben", "Cam"])) as ArrayRef,
+        ),
+        (
+            "amount",
+            Arc::new(Int64Array::from(vec![120, 80, 200])) as ArrayRef,
+        ),
+        (
+            "region",
+            Arc::new(StringArray::from(vec!["East", "West", "East"])) as ArrayRef,
+        ),
+        ("qty", Arc::new(Int64Array::from(vec![3, 1, 2])) as ArrayRef),
+    ])
+    .unwrap()
+}
+
+fn write_orders(path: &Path) {
+    write_batch(path, orders_batch(), None);
+}
+
+fn sink(out: Rc<RefCell<Vec<String>>>) -> Box<dyn FnOnce(&mut StageCtx)> {
+    Box::new(move |ctx| {
+        while let Ok(Some(r)) = ctx.read() {
+            out.borrow_mut().push(r.to_string_lossy());
+        }
+    })
+}
+
+#[test]
+fn registry_has_parquet() {
+    let reg = StageRegistry::default();
+    assert!(reg.contains("PARQUET"));
+    assert!(reg.contains("parquet"));
+}
+
+#[test]
+fn orders_file_is_json_rows() {
+    let path = temp_path("orders");
+    write_orders(&path);
+    let spec = format!(
+        "parquet {} | spec $customer 1 / / next $amount next",
+        path.display()
+    );
+    let out = run_spec_collect(&spec);
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(out, vec!["Ann 120", "Ben 80", "Cam 200"]);
+}
+
+#[test]
+fn examples_orders_parquet_matches_csv_shape() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/orders.parquet");
+    assert!(
+        path.is_file(),
+        "examples/orders.parquet should be checked in"
+    );
+    let spec = format!(
+        "parquet {} | json add $total = $qty * $amount | pick $total > /100/ | spec $customer 1 / spent / next $total next",
+        path.display()
+    );
+    let out = run_spec_collect(&spec);
+    assert_eq!(out, vec!["Ann spent 360", "Cam spent 400"]);
+}
+
+#[test]
+fn types_nulls_and_binary() {
+    let path = temp_path("types");
+    let batch = RecordBatch::try_from_iter_with_nullable([
+        (
+            "ok",
+            Arc::new(BooleanArray::from(vec![Some(true), Some(false), None])) as ArrayRef,
+            true,
+        ),
+        (
+            "n",
+            Arc::new(Int32Array::from(vec![Some(3), None, Some(-1)])) as ArrayRef,
+            true,
+        ),
+        (
+            "label",
+            Arc::new(StringArray::from(vec![Some("Ann"), None, Some("Cam")])) as ArrayRef,
+            true,
+        ),
+        (
+            "blob",
+            Arc::new(BinaryArray::from(vec![
+                Some(b"Man".as_ref()),
+                None,
+                Some(b"a".as_ref()),
+            ])) as ArrayRef,
+            true,
+        ),
+    ])
+    .unwrap();
+    write_batch(&path, batch, None);
+    let spec = format!("parquet {}", path.display());
+    let out = run_spec_collect(&spec);
+    let _ = std::fs::remove_file(&path);
+    let rows: Vec<Value> = out
+        .iter()
+        .map(|s| serde_json::from_str(s).unwrap())
+        .collect();
+    assert_eq!(rows[0]["ok"], true);
+    assert_eq!(rows[0]["n"], 3);
+    assert_eq!(rows[0]["label"], "Ann");
+    assert_eq!(rows[0]["blob"], "TWFu");
+    assert_eq!(rows[1]["ok"], false);
+    assert_eq!(rows[1]["n"], Value::Null);
+    assert_eq!(rows[1]["label"], Value::Null);
+    assert_eq!(rows[1]["blob"], Value::Null);
+    assert_eq!(rows[2]["ok"], Value::Null);
+    assert_eq!(rows[2]["n"], -1);
+    assert_eq!(rows[2]["blob"], "YQ==");
+}
+
+#[test]
+fn nested_struct_list_and_map() {
+    let path = temp_path("nested");
+    let mut books = ListBuilder::new(StructBuilder::from_fields(
+        vec![
+            Field::new("title", DataType::Utf8, false),
+            Field::new("copies", DataType::Int32, false),
+        ],
+        4,
+    ));
+    for (title, copies) in [("Dune", 3), ("Emma", 1)] {
+        let s = books.values();
+        s.field_builder::<StringBuilder>(0)
+            .unwrap()
+            .append_value(title);
+        s.field_builder::<Int32Builder>(1)
+            .unwrap()
+            .append_value(copies);
+        s.append(true);
+    }
+    books.append(true);
+    for (title, copies) in [("Sula", 2), ("Kindred", 4)] {
+        let s = books.values();
+        s.field_builder::<StringBuilder>(0)
+            .unwrap()
+            .append_value(title);
+        s.field_builder::<Int32Builder>(1)
+            .unwrap()
+            .append_value(copies);
+        s.append(true);
+    }
+    books.append(true);
+    let branch = StringArray::from(vec!["Downtown", "Harbor"]);
+    let mut map_builder = MapBuilder::new(None, StringBuilder::new(), Int32Builder::new());
+    map_builder.keys().append_value("east");
+    map_builder.values().append_value(1);
+    map_builder.keys().append_value("west");
+    map_builder.values().append_value(2);
+    map_builder.append(true).unwrap();
+    map_builder.keys().append_value("north");
+    map_builder.values().append_value(9);
+    map_builder.append(true).unwrap();
+    let counts = map_builder.finish();
+    let batch = RecordBatch::try_from_iter([
+        ("branch", Arc::new(branch) as ArrayRef),
+        ("books", Arc::new(books.finish()) as ArrayRef),
+        ("counts", Arc::new(counts) as ArrayRef),
+    ])
+    .unwrap();
+    write_batch(&path, batch, None);
+    let spec = format!("parquet {} | spec $books.0.title 1", path.display());
+    let titles = run_spec_collect(&spec);
+    let spec = format!("parquet {} | spec $counts.east 1", path.display());
+    let east = run_spec_collect(&spec);
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(titles, vec!["Dune", "Sula"]);
+    assert_eq!(east, vec!["1", ""]);
+}
+
+#[test]
+fn column_selection_missing_is_null() {
+    let path = temp_path("select");
+    write_orders(&path);
+    let spec = format!("parquet {} $customer $missing $qty", path.display());
+    let out = run_spec_collect(&spec);
+    let _ = std::fs::remove_file(&path);
+    let v: Value = serde_json::from_str(&out[0]).unwrap();
+    assert_eq!(v["customer"], "Ann");
+    assert_eq!(v["qty"], 3);
+    assert_eq!(v["missing"], Value::Null);
+    assert!(v.get("amount").is_none());
+    assert_eq!(out.len(), 3);
+}
+
+#[test]
+fn multi_row_group_take_writes_one() {
+    let path = temp_path("groups");
+    write_batch(&path, orders_batch(), Some(1));
+    let spec = format!("parquet {} | take 1 | spec $customer 1", path.display());
+    let out = run_spec_collect(&spec);
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(out, vec!["Ann"]);
+}
+
+#[test]
+fn decimals_integer_or_string() {
+    let path = temp_path("dec");
+    let values = Decimal128Array::from(vec![12000_i128, 1250, 99])
+        .with_precision_and_scale(10, 2)
+        .unwrap();
+    let batch = RecordBatch::try_from_iter([("price", Arc::new(values) as ArrayRef)]).unwrap();
+    write_batch(&path, batch, None);
+    let spec = format!("parquet {}", path.display());
+    let out = run_spec_collect(&spec);
+    let _ = std::fs::remove_file(&path);
+    let rows: Vec<Value> = out
+        .iter()
+        .map(|s| serde_json::from_str(s).unwrap())
+        .collect();
+    assert_eq!(rows[0]["price"], 120);
+    assert_eq!(rows[1]["price"], Value::String("12.50".into()));
+    assert_eq!(rows[2]["price"], Value::String("0.99".into()));
+}
+
+#[test]
+fn timestamps_dates_and_times() {
+    let path = temp_path("ts");
+    let dt_secs = crate_unix(2026, 12, 2, 21, 4, 0);
+    let ts = TimestampSecondArray::from(vec![dt_secs]).with_timezone("+00:00");
+    let ts_ms = TimestampMillisecondArray::from(vec![dt_secs * 1000 + 123]);
+    let dates = Date32Array::from(vec![0]);
+    let times = Time32SecondArray::from(vec![7 * 3600 + 4 * 60 + 5]);
+    let batch = RecordBatch::try_from_iter([
+        ("when", Arc::new(ts) as ArrayRef),
+        ("when_ms", Arc::new(ts_ms) as ArrayRef),
+        ("day", Arc::new(dates) as ArrayRef),
+        ("clock", Arc::new(times) as ArrayRef),
+    ])
+    .unwrap();
+    write_batch(&path, batch, None);
+    let spec = format!("parquet {}", path.display());
+    let out = run_spec_collect(&spec);
+    let _ = std::fs::remove_file(&path);
+    let v: Value = serde_json::from_str(&out[0]).unwrap();
+    assert_eq!(v["when"], "2026-12-02T21:04:00Z");
+    assert_eq!(v["when_ms"], "2026-12-02T21:04:00.123Z");
+    assert_eq!(v["day"], "1970-01-01");
+    assert_eq!(v["clock"], "07:04:05");
+}
+
+fn crate_unix(year: i32, month: u8, day: u8, hour: u8, minute: u8, second: u8) -> i64 {
+    // Civil helper is crate-private; compute the Unix seconds here the same way.
+    // 1970-01-01 is day 0.
+    fn days_from_civil(year: i32, month: u8, day: u8) -> i64 {
+        let mut y = year;
+        let m = month as i32;
+        if m <= 2 {
+            y -= 1;
+        }
+        let era = if y >= 0 { y } else { y - 399 } / 400;
+        let yoe = (y - era * 400) as u32;
+        let mp = if m > 2 { m - 3 } else { m + 9 } as u32;
+        let doy = (153 * mp + 2) / 5 + day as u32 - 1;
+        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+        era as i64 * 146097 + doe as i64 - 719468
+    }
+    days_from_civil(year, month, day) * 86400
+        + hour as i64 * 3600
+        + minute as i64 * 60
+        + second as i64
+}
+
+#[test]
+fn nan_and_infinite_float_are_null_with_one_note() {
+    let path = temp_path("nan");
+    let batch = RecordBatch::try_from_iter([(
+        "x",
+        Arc::new(Float64Array::from(vec![
+            1.5,
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+        ])) as ArrayRef,
+    )])
+    .unwrap();
+    write_batch(&path, batch, None);
+    let spec = format!("parquet {} | hole", path.display());
+    let sink = Rc::new(RefCell::new(Vec::new()));
+    let result = with_pipeline_message_sink(sink.clone(), || run_spec(&spec));
+    let _ = std::fs::remove_file(&path);
+    result.unwrap();
+    let notes = sink.borrow().clone();
+    let joined = notes.join("\n");
+    assert!(joined.contains("NaN or infinite"), "{joined:?}");
+    assert_eq!(
+        notes
+            .iter()
+            .filter(|n| n.contains("NaN or infinite"))
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn missing_file_matches_lt() {
+    let err = err_of("parquet /no/such/portable-pipelines-parquet.parquet | hole");
+    assert!(
+        err.contains("file read") || err.contains("No such") || err.contains("cannot find"),
+        "{err}"
+    );
+}
+
+#[test]
+fn invalid_file_fails() {
+    let path = temp_path("junk");
+    std::fs::write(&path, b"not parquet").unwrap();
+    let spec = format!("parquet {} | hole", path.display());
+    let err = err_of(&spec);
+    let _ = std::fs::remove_file(&path);
+    assert!(err.contains("file read"), "{err}");
+}
+
+#[test]
+fn must_be_first() {
+    let path = temp_path("first");
+    write_orders(&path);
+    let spec = format!("literal x | parquet {} | hole", path.display());
+    let err = err_of(&spec);
+    let _ = std::fs::remove_file(&path);
+    assert!(err.contains("must be a first stage"), "{err}");
+}
+
+#[test]
+fn take_stops_after_one_from_builder() {
+    let path = temp_path("take");
+    write_batch(&path, orders_batch(), Some(1));
+    let collected = Rc::new(RefCell::new(Vec::new()));
+    let mut b = PipelineBuilder::new();
+    let src = b.add_stage(
+        "PARQUET",
+        StageRegistry::default()
+            .create("PARQUET", vec![path.display().to_string()])
+            .expect("PARQUET"),
+    );
+    let take = b.add_stage(
+        "TAKE",
+        StageRegistry::default()
+            .create("TAKE", vec!["1".into()])
+            .expect("TAKE"),
+    );
+    let sink_p = b.add_stage("sink", sink(Rc::clone(&collected)));
+    b.connect_primary(src, take);
+    b.connect_primary(take, sink_p);
+    b.run().unwrap();
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(collected.borrow().len(), 1);
+    let v: Value = serde_json::from_str(&collected.borrow()[0]).unwrap();
+    assert_eq!(v["customer"], "Ann");
+}

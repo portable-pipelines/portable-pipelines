@@ -1,0 +1,25 @@
+# PARQUET reader. Each row is one JSON object. Must be first.
+
+%% parquet-orders-json-add
+parquet examples/orders.parquet | json add $total = $qty * $amount | pick $total > /100/ | spec $customer 1 / spent / next $total next | console
+=> Ann spent 360 / Cam spent 400
+
+%% parquet-orders-raw
+parquet examples/orders.parquet | take 1 | console
+=> {"customer":"Ann","amount":120,"region":"East","qty":3}
+
+%% parquet-column-select
+parquet examples/orders.parquet $customer $qty | spec $customer 1 / / next $qty next | console
+=> Ann 3 / Ben 1 / Cam 2
+
+%% parquet-take
+parquet examples/orders.parquet | take 1 | spec $customer 1 | console
+=> Ann
+
+%% parquet-must-be-first
+literal x | parquet examples/orders.parquet | hole
+=> error: must be a first stage
+
+%% parquet-missing-file
+parquet examples/no-such-orders.parquet | hole
+=> error: file read

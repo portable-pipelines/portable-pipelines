@@ -307,7 +307,7 @@ Notice that:
 - CONSOLE prints the JSON objects `pipe` would print:
   `{"customer":"Ann","amount":120,...}`.
 
-That is the same story [JSON rows and CSV](../json-and-fields.md)
+That is the same story [JSON rows, CSV, and Parquet](../json-and-fields.md)
 teaches from the command line. The GUI is showing you the moment the
 records *become* objects.
 
@@ -363,7 +363,7 @@ file syscall already in flight is given a few seconds; then the
 process exits so `pipe --gui` can return.
 
 The marina README is [examples/marina/README.md](../../examples/marina/README.md).
-The JSON field language is [JSON rows and CSV](../json-and-fields.md).
+The JSON field language is [JSON rows, CSV, and Parquet](../json-and-fields.md).
 
 ## What to keep from these four pictures
 

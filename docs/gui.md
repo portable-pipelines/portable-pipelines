@@ -47,7 +47,7 @@ SORT, or a `.py` stage under the microscope.
 The same topics in shorter form live in the
 [v0.2.0 release notes](release-notes-v0.2.0.md). JSON fields and CSV —
 what the spreadsheet columns actually *mean* — are taught in
-[JSON rows and CSV](json-and-fields.md).
+[JSON rows, CSV, and Parquet](json-and-fields.md).
 
 ## The one idea
 
@@ -380,6 +380,6 @@ CONSOLE in this window captures output.
 | [Reference](gui/reference.md) | Every control, in one place. |
 | [Glossary](gui/glossary.md) | Every mark, badge, and label. |
 | [FAQ and troubleshooting](gui/faq.md) | Why zzz, why Step prepares, renderer notes. |
-| [JSON rows and CSV](json-and-fields.md) | What `$amount` and the spreadsheet columns mean. |
+| [JSON rows, CSV, and Parquet](json-and-fields.md) | What `$amount` and the spreadsheet columns mean. |
 | [STATUS](STATUS.md) | Which built-in stages work today. |
 | [examples/README](../examples/README.md) | Copy-paste pipelines from the command line. |

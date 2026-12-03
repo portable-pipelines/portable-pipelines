@@ -7,8 +7,8 @@ archives (IBM PDFs under `reference/` stay out of the zip).
 
 - [The Portable Pipelines GUI](gui.md) — `pipe --gui`. Tutorial,
   walkthroughs, reference, glossary, FAQ.
-- [JSON rows and CSV](json-and-fields.md) — named fields, `$amount`,
-  CSV in and out.
+- [JSON rows, CSV, and Parquet](json-and-fields.md) — named fields,
+  `$amount`, CSV in and out, and a Parquet file as JSON rows.
 - [Talking to the outside world](outside-world.md) — the `HTTP` stage.
   An HTML table from Wikipedia is
   [examples/wikipedia-population/README.md](../examples/wikipedia-population/README.md).

@@ -33,7 +33,7 @@ publish = false
 [workspace.dependencies]
 pipe-core = { path = "crates/pipe-core" }
 pipe-parser = { path = "crates/pipe-parser" }
-pipe-stages = { path = "crates/pipe-stages" }
+pipe-stages = { path = "crates/pipe-stages", default-features = false }
 pipe-helper = { path = "crates/pipe-helper" }
 pipe-net = { path = "crates/pipe-net" }
 pipe-rexx = { path = "crates/pipe-rexx" }

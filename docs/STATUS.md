@@ -25,7 +25,7 @@ The same marks are used in headings, summary tables, glance tables, and the deta
 | ✍️ | Writing your own | A REXX or Python program you write and name in the pipeline. |
 | 💡 | Ideas | A wish-list extension beyond the IBM catalog. Not a plan. |
 
-Of those 254 catalog entries, plus the z/VM 6.1 FILE* and CRC names, **128** built-in programs work here today (✅ and 🟡 together). That is the IBM catalog count (primary names, documented synonyms excluded). Seven more stages, [JSON](#s-json), [CSV](#s-csv), [HTTP](#s-http), [UNTAG](#s-untag), [HTMLDECODE](#s-htmldecode), [HTMLENCODE](#s-htmlencode), and [HTMLTABLE](#s-htmltable), sit beside that catalog. **137** programs that depend on CMS, z/VM, or other mainframe facilities are ⛔ not planned. Nested CALLPIPE now streams for live callers, with limits noted under [CALLPIPE](#rexx-commands).
+Of those 254 catalog entries, plus the z/VM 6.1 FILE* and CRC names, **128** built-in programs work here today (✅ and 🟡 together). That is the IBM catalog count (primary names, documented synonyms excluded). Eight more stages, [JSON](#s-json), [CSV](#s-csv), [HTTP](#s-http), [UNTAG](#s-untag), [HTMLDECODE](#s-htmldecode), [HTMLENCODE](#s-htmlencode), [HTMLTABLE](#s-htmltable), and [PARQUET](#s-parquet), sit beside that catalog. **137** programs that depend on CMS, z/VM, or other mainframe facilities are ⛔ not planned. Nested CALLPIPE now streams for live callers, with limits noted under [CALLPIPE](#rexx-commands).
 
 User-written REXX and Python stages sit beside that catalog; they are not extra IBM built-ins. REXX pipeline commands are counted separately: **23** are ✅ complete, **3** are 🟡 limited, and **0** are 📅 still to come.
 
@@ -36,7 +36,7 @@ User-written REXX and Python stages sit beside that catalog; they are not extra 
 | ✅ Works | part of the 128 | Behaves as the Author's Edition describes. |
 | 🟡 Works, with limits | part of the 128 | Present and useful. Each detailed row names what is still missing. |
 | ✅ and 🟡 together | **128** | IBM catalog primary names you can run today. |
-| Additional stages | **7** | [JSON](#s-json), [CSV](#s-csv), [HTTP](#s-http), [UNTAG](#s-untag), [HTMLDECODE](#s-htmldecode), [HTMLENCODE](#s-htmlencode), and [HTMLTABLE](#s-htmltable), beside the IBM catalog. |
+| Additional stages | **8** | [JSON](#s-json), [CSV](#s-csv), [HTTP](#s-http), [UNTAG](#s-untag), [HTMLDECODE](#s-htmldecode), [HTMLENCODE](#s-htmlencode), [HTMLTABLE](#s-htmltable), and [PARQUET](#s-parquet), beside the IBM catalog. |
 | 📅 Planned | multi-stream Python | Coming. Nothing in that section runs today. |
 | ⛔ Not planned | **137** programs, shown as **16** families | Mainframe-only. This port will not implement them. |
 | ✍️ REXX pipeline commands | **23** ✅, **3** 🟡, **0** 📅 | Commands inside a REXX stage. Counted separately from the 254. |
@@ -109,7 +109,7 @@ Also planned: 📅 [multi-stream Python](#python-multistream). Streaming CALLPIP
 
 User-written programs: ✍️ [REXX stages](#rexx-stages), ✍️ [Python stages](#python-stages).
 
-Additional stages: [JSON](#s-json), [CSV](#s-csv), [HTTP](#s-http), [UNTAG](#s-untag), [HTMLDECODE](#s-htmldecode), [HTMLENCODE](#s-htmlencode), [HTMLTABLE](#s-htmltable).
+Additional stages: [JSON](#s-json), [CSV](#s-csv), [HTTP](#s-http), [UNTAG](#s-untag), [HTMLDECODE](#s-htmldecode), [HTMLENCODE](#s-htmlencode), [HTMLTABLE](#s-htmltable), [PARQUET](#s-parquet).
 
 ⛔ Mainframe-only families (137 programs, not listed one by one):
 
@@ -481,6 +481,7 @@ A record may be one JSON object, so you can name a field instead of a column. Ar
 | <a id="s-htmldecode"></a>HTMLDECODE | `[BLANK]`. Converts HTML character references to characters. | Named HTML5 references, decimal `&#160;`, hex `&#xA0;`. Unknown or malformed references stay as they are. `&nbsp;` is a non-breaking space; `BLANK` writes a space. User page: [html-text.md](html-text.md). |
 | <a id="s-htmlencode"></a>HTMLENCODE | Writes `&`, `<`, `>`, quotes, and apostrophes as `&amp;`, `&lt;`, `&gt;`, `&quot;`, and `&apos;`. | Other bytes, including UTF-8 text, are copied as they are. User page: [html-text.md](html-text.md). |
 | <a id="s-htmltable"></a>HTMLTABLE | `[number \| ALL] [CONTAINING dstring] [SEPARATOR xorc \| TAB] [CSV] [NOHEADER] [REFERENCES]`. Reads HTML and writes one record per table row. | Default is the first table and a tab between cells. Header rows stay unless `NOHEADER`. Footnote `sup.reference` is dropped unless `REFERENCES`. Nested tables are counted separately. User page: [html-text.md](html-text.md). |
+| <a id="s-parquet"></a>PARQUET | `parquet path [$column ...]`. Reads a Parquet file and writes one JSON object record per row. Must be first. | Optional `$column` list; a selected column that is missing is null. User page: [json-and-fields.md](json-and-fields.md). |
 
 `$qty`, `$a.b`, and `$books.0.title` (dot plus a 0-based integer; `$books[0].title` is also accepted) are one more kind of input range. A numeric segment is an array index on an array and an object key on an object. Negative indexes count from the end. SPEC inserts the field as plain text. PICK compares JSON numbers as numbers and JSON strings as strings (`!=` / `!==` are portable not-equal spellings). A numeric operator on text is an error that names the string operator to use. A missing field is empty in SPEC and fails the PICK comparison (the record is not selected). Stages that read a `$field` warn once when the record does not have it (`LOOKUP (stage 3): field $owner_i not found…`); the extract is still empty, so existing pipes keep succeeding. SORT orders by `$field`. LOCATE and NLOCATE search in `$field`. CHANGE substitutes in `$field`. COLLATE and LOOKUP match streams on `$field`. Missing and non-object rules match SPEC and PICK. A non-object record with `$qty` is an error in SPEC, PICK, SORT, LOCATE, NLOCATE, CHANGE, COLLATE, and LOOKUP. JSON ADD quoted strings use `"!"` (or `'...'`); `/` after a value is division. After `+`, `/!/` is also a string. After `csv strings`, `*` `/` `-` on a string are an error. GET and SPLIT missing-field messages echo the operand you wrote. You can still use column ranges on COLLATE and LOOKUP.
 
@@ -503,7 +504,7 @@ Many of these can already be approximated today with a ✍️ Python stage: a sm
 - **JSON and JSON Lines.** `JSON` plus `$qty` / `$books.0` in SPEC, PICK, SORT, LOCATE, NLOCATE, CHANGE, COLLATE, and LOOKUP, `JSON SPLIT`, `JSON COLLECT`, `JSON ARRAY`, and `JSON OBJECTS` are in [Additional stages](#additional-stages). Still open: a JSON Lines file driver.
 - **XML and YAML.** Pull fields out of XML or YAML, and write records back in those formats.
 - **TOML.** The same idea for TOML config files, which show up often next to JSON and YAML.
-- **Parquet and Arrow.** Read and write columnar analytics files, one pipeline record per row.
+- **Parquet and Arrow.** `PARQUET` reads a file as JSON object records; it is in [Additional stages](#additional-stages). Still open: write records back to Parquet.
 - **Compressed archives.** Read and write gzip, zip, and tar so a pipeline can consume or produce compressed data without a separate COMMAND.
 
 ### Databases

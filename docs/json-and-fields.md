@@ -1,4 +1,4 @@
-# JSON rows and CSV
+# JSON rows, CSV, and Parquet
 
 This page teaches you how to work with named fields in Portable Pipelines.
 When a record is a JSON object, you can pick a field by name, filter on it,
@@ -16,13 +16,15 @@ Here is how the page is laid out, so you can jump to what you need:
 2. How a record holds fields, how to write a field path, and each JSON
    subcommand.
 3. Reading and writing CSV.
-4. Using a field in SORT, LOCATE, CHANGE, COLLATE, and LOOKUP, then a longer
+4. Reading a Parquet file.
+5. Using a field in SORT, LOCATE, CHANGE, COLLATE, and LOOKUP, then a longer
    walkthrough of nested documents (library branches that each hold a
    `books` array).
 
 Sample files live next to the binary in a clone:
 
 - [`examples/orders.csv`](../examples/orders.csv): three sales rows with a customer, the price of one item (amount), a region, and a quantity
+- [`examples/orders.parquet`](../examples/orders.parquet): the same three sales rows as a Parquet file
 - [`examples/library.json`](../examples/library.json): one library branch with a `books` array
 - [`examples/catalog.json`](../examples/catalog.json): a pretty-printed array of customers
 - [`examples/quoted.csv`](../examples/quoted.csv): a comma and a quote inside fields
@@ -1268,6 +1270,71 @@ PIPE: CSV: record is not a JSON object
 ... Issued from stage 2 of pipeline 1
 ... Running "csv write"
 ```
+
+---
+
+## Parquet
+
+```text
+parquet examples\orders.parquet
+parquet examples\orders.parquet $customer $qty
+```
+
+`PARQUET` reads a Parquet file and writes one JSON object record per row. It
+opens the file itself, so it must be the first stage. After that, the same
+`$field` paths you use after `csv` work here: `$customer`, `$amount`, and
+`$books.0.title`.
+
+`examples\orders.parquet` holds the same three sales rows as
+`examples\orders.csv` (`customer`, `amount`, `region`, `qty`). Run this to
+see those objects:
+
+```text
+pipe "parquet examples\orders.parquet | console"
+```
+
+```text
+{"customer":"Ann","amount":120,"region":"East","qty":3}
+{"customer":"Ben","amount":80,"region":"West","qty":1}
+{"customer":"Cam","amount":200,"region":"East","qty":2}
+```
+
+An optional list of `$column` names keeps only those columns, in that order.
+A selected column that is not in the file is null.
+
+```text
+pipe "parquet examples\orders.parquet $customer $qty | console"
+```
+
+```text
+{"customer":"Ann","qty":3}
+{"customer":"Ben","qty":1}
+{"customer":"Cam","qty":2}
+```
+
+The rest of the walkthrough is the same as CSV. This command keeps the rows
+whose line total is greater than 100:
+
+```text
+pipe "parquet examples\orders.parquet | json add $total = $qty * $amount | pick $total > /100/ | spec $customer 1 / spent / next $total next | console"
+```
+
+```text
+Ann spent 360
+Cam spent 400
+```
+
+Booleans stay JSON booleans. Integers and finite floats stay JSON numbers. A
+NaN or infinite float becomes null, and the stage notes that once. A decimal
+becomes a JSON integer when it is a whole value that fits in 64 bits;
+otherwise it stays a string, so no digits are rounded away. A date is
+`YYYY-MM-DD`. A timestamp is UTC ISO-8601, such as `2026-12-02T21:04:00Z`,
+and keeps a fraction when the source has one. A time is `HH:MM:SS`. UTF-8
+stays a string. Other binary becomes Base64. Lists, structs, and maps with
+string keys become JSON arrays and objects. Null stays null.
+
+A missing or unreadable file fails the stage the same way a missing path
+fails `<`.
 
 ---
 

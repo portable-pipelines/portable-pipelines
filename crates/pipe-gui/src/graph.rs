@@ -969,6 +969,7 @@ pub fn is_file_stage_verb(verb: &str) -> bool {
             | "DISKSLOW"
             | "FILEUPDATE"
             | "DISKUPDATE"
+            | "PARQUET"
     )
 }
 
@@ -2674,6 +2675,7 @@ mod tests {
         assert!(is_file_stage_verb("<"));
         assert!(is_file_stage_verb(">>"));
         assert!(is_file_stage_verb("DISK"));
+        assert!(is_file_stage_verb("PARQUET"));
         assert!(!is_file_stage_verb("json"));
     }
 

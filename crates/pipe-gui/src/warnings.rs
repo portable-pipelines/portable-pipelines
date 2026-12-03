@@ -65,7 +65,7 @@ pub fn collect_about(parsed: &ParsedPipeline) -> PipelineAbout {
             .map(|a| a.as_str().trim().to_string())
             .filter(|s| !s.is_empty());
         match v.as_str() {
-            "<" => {
+            "<" | "PARQUET" => {
                 if let Some(f) = file {
                     reads.push(f);
                 }
@@ -142,7 +142,7 @@ pub fn is_blocking_note(note: &str) -> bool {
 pub fn side_effect_note(verb: &str) -> Option<&'static str> {
     match verb.to_ascii_uppercase().as_str() {
         ">" | ">>" => Some("writes a host file"),
-        "<" => Some("reads a host file"),
+        "<" | "PARQUET" => Some("reads a host file"),
         "DISK" | "FILEFAST" | "DISKFAST" | "FILEUPDATE" | "FILEAPPEND" => {
             Some("reads or writes a host file depending on position")
         }
