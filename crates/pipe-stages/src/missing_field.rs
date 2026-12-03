@@ -1,9 +1,9 @@
 //! Missing `$field` notes. The extract still returns empty, matching SPEC.
 
-use pipe_core::StageCtx;
+use pipe_core::{Record, StageCtx};
 
 use crate::input_range::{InputRange, Units};
-use crate::json_row::{format_path, lookup_json_field, parse_json_object};
+use crate::json_row::{ensure_json_object, format_path, lookup_json_path};
 
 /// A `$field` path that was not on this JSON object record.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -15,23 +15,23 @@ pub struct MissingJsonField {
 }
 
 /// If `range` names a JSON field that this object record does not have.
-pub fn missing_json_field(record: &[u8], range: &InputRange) -> Option<MissingJsonField> {
+pub fn missing_json_field(record: &mut Record, range: &InputRange) -> Option<MissingJsonField> {
     if !range.has_json_field() {
         return None;
     }
-    let Ok(value) = parse_json_object(record) else {
+    let Ok(value) = ensure_json_object(record) else {
         return None;
-    };
-    let present = match value.as_object() {
-        Some(map) => map.keys().cloned().collect(),
-        None => return None,
     };
     for part in &range.parts {
         let Units::JsonField { path } = &part.units else {
             continue;
         };
-        match lookup_json_field(record, path) {
+        match lookup_json_path(value.as_ref(), path) {
             Ok(None) => {
+                let present = match value.as_object() {
+                    Some(map) => map.keys().cloned().collect(),
+                    None => Vec::new(),
+                };
                 return Some(MissingJsonField {
                     spelled: format!("${}", format_path(path)),
                     present,
@@ -94,35 +94,73 @@ pub fn missing_field_message(verb: &str, stage: Option<u32>, miss: &MissingJsonF
 }
 
 /// Warn once per distinct missing field on this stage. Extract is unchanged.
-pub fn note_missing_json_field(ctx: &mut StageCtx, verb: &str, record: &[u8], range: &InputRange) {
+pub fn note_missing_json_field(
+    ctx: &mut StageCtx,
+    verb: &str,
+    record: &mut Record,
+    range: &InputRange,
+) {
     let Some(miss) = missing_json_field(record, range) else {
         return;
     };
     ctx.note(missing_field_message(verb, ctx.origin_stage(), &miss));
 }
 
+/// Same as [`note_missing_json_field`] when the caller only has bytes.
+pub fn note_missing_json_field_bytes(
+    ctx: &mut StageCtx,
+    verb: &str,
+    bytes: &[u8],
+    range: &InputRange,
+) {
+    let mut rec = Record::from(bytes);
+    note_missing_json_field(ctx, verb, &mut rec, range);
+}
+
 /// Extract a range, noting a missing `$field` first.
 pub fn extract_range_noted(
     ctx: &mut StageCtx,
     verb: &str,
-    record: &[u8],
+    record: &mut Record,
     range: &InputRange,
 ) -> Result<Vec<u8>, String> {
     note_missing_json_field(ctx, verb, record, range);
-    crate::input_range::extract_input_range_checked(record, range)
+    crate::input_range::extract_input_range_on(record, range)
+}
+
+/// Same as [`extract_range_noted`] when the caller only has bytes.
+pub fn extract_range_noted_bytes(
+    ctx: &mut StageCtx,
+    verb: &str,
+    bytes: &[u8],
+    range: &InputRange,
+) -> Result<Vec<u8>, String> {
+    let mut rec = Record::from(bytes);
+    extract_range_noted(ctx, verb, &mut rec, range)
 }
 
 /// Extract an optional key range (`None` means the whole record).
 pub fn extract_key_noted(
     ctx: &mut StageCtx,
     verb: &str,
-    record: &[u8],
+    record: &mut Record,
     range: Option<&InputRange>,
 ) -> Result<Vec<u8>, String> {
     match range {
-        None => Ok(record.to_vec()),
+        None => Ok(record.as_bytes().to_vec()),
         Some(r) => extract_range_noted(ctx, verb, record, r),
     }
+}
+
+/// Same as [`extract_key_noted`] when the caller only has bytes.
+pub fn extract_key_noted_bytes(
+    ctx: &mut StageCtx,
+    verb: &str,
+    bytes: &[u8],
+    range: Option<&InputRange>,
+) -> Result<Vec<u8>, String> {
+    let mut rec = Record::from(bytes);
+    extract_key_noted(ctx, verb, &mut rec, range)
 }
 
 /// `$field` tokens in operand text, as byte offsets into `text`.
@@ -185,10 +223,20 @@ pub fn operand_field_hint(spelled: &str, present: &[String]) -> Option<String> {
 pub fn extract_range_noted_lossy(
     ctx: &mut StageCtx,
     verb: &str,
-    record: &[u8],
+    record: &mut Record,
     range: &InputRange,
 ) -> Vec<u8> {
     extract_range_noted(ctx, verb, record, range).unwrap_or_default()
+}
+
+/// Same as [`extract_range_noted_lossy`] when the caller only has bytes.
+pub fn extract_range_noted_lossy_bytes(
+    ctx: &mut StageCtx,
+    verb: &str,
+    bytes: &[u8],
+    range: &InputRange,
+) -> Vec<u8> {
+    extract_range_noted_bytes(ctx, verb, bytes, range).unwrap_or_default()
 }
 
 fn edit_distance(a: &str, b: &str) -> usize {
@@ -213,6 +261,7 @@ fn edit_distance(a: &str, b: &str) -> usize {
 mod tests {
     use super::*;
     use crate::input_range::parse_input_range;
+    use pipe_core::Record;
 
     fn range(words: &[&str]) -> InputRange {
         let args: Vec<String> = words.iter().map(|s| (*s).to_string()).collect();
@@ -222,8 +271,8 @@ mod tests {
 
     #[test]
     fn missing_owner_i_lists_real_keys_and_suggests() {
-        let rec = br#"{"owner_id":"O1","name":"Mara"}"#;
-        let miss = missing_json_field(rec, &range(&["$owner_i"])).expect("missing");
+        let mut rec = Record::from(br#"{"owner_id":"O1","name":"Mara"}"#.as_slice());
+        let miss = missing_json_field(&mut rec, &range(&["$owner_i"])).expect("missing");
         assert_eq!(miss.spelled, "$owner_i");
         assert_eq!(miss.present, vec!["owner_id", "name"]);
         let msg = missing_field_message("LOOKUP", Some(3), &miss);
@@ -233,18 +282,21 @@ mod tests {
         );
         assert!(msg.contains("owner_id, name"), "{msg}");
         assert!(msg.contains("did you mean owner_id?"), "{msg}");
+        assert!(rec.has_cached_json());
     }
 
     #[test]
     fn present_field_is_not_missing() {
-        let rec = br#"{"owner_id":"O1"}"#;
-        assert!(missing_json_field(rec, &range(&["$owner_id"])).is_none());
+        let mut rec = Record::from(br#"{"owner_id":"O1"}"#.as_slice());
+        assert!(missing_json_field(&mut rec, &range(&["$owner_id"])).is_none());
+        assert!(rec.has_cached_json());
     }
 
     #[test]
     fn column_range_is_not_a_json_field() {
-        let rec = br#"{"owner_id":"O1"}"#;
-        assert!(missing_json_field(rec, &range(&["1-5"])).is_none());
+        let mut rec = Record::from(br#"{"owner_id":"O1"}"#.as_slice());
+        assert!(missing_json_field(&mut rec, &range(&["1-5"])).is_none());
+        assert!(!rec.has_cached_json());
     }
 
     #[test]

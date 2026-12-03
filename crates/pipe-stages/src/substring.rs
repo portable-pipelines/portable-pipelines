@@ -10,7 +10,7 @@
 use pipe_core::{Record, StageCtx, StreamId};
 
 use crate::input_range::{looks_like_input_range_start, parse_input_range, InputRange};
-use crate::missing_field::extract_range_noted_lossy;
+use crate::missing_field::extract_range_noted_lossy_bytes;
 
 pub fn substring(args: Vec<String>) -> Box<dyn FnOnce(&mut StageCtx)> {
     Box::new(move |ctx| {
@@ -65,7 +65,7 @@ fn run_substring(ctx: &mut StageCtx, range: &InputRange) {
             let Some(rec) = ctx.peek() else {
                 continue;
             };
-            let out = extract_range_noted_lossy(ctx, "SUBSTRING", rec.as_bytes(), range);
+            let out = extract_range_noted_lossy_bytes(ctx, "SUBSTRING", rec.as_bytes(), range);
             if ctx.write(Record::from(out)).is_err() {
                 return;
             }

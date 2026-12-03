@@ -20,7 +20,7 @@ use crate::input_range::{
     looks_like_input_range_start, parse_input_range_with, parse_xorc, InputRange, FIELD_SEP,
     WORD_SEP,
 };
-use crate::missing_field::extract_key_noted;
+use crate::missing_field::extract_key_noted_bytes;
 
 const TERTIARY: StreamId = StreamId(2);
 
@@ -377,7 +377,7 @@ fn key_of(
     record: &[u8],
     range: Option<&InputRange>,
 ) -> Result<Vec<u8>, String> {
-    extract_key_noted(ctx, "COLLATE", record, range)
+    extract_key_noted_bytes(ctx, "COLLATE", record, range)
 }
 
 fn emit(ctx: &mut StageCtx, stream: StreamId, rec: Record) -> bool {

@@ -490,15 +490,17 @@ impl StageCtx {
         if let Some(rec) = self.delayed.take() {
             {
                 let g = self.shared.borrow();
-                let preview = g.trace.preview(&rec);
-                g.trace_stage(
-                    self.stage_id,
-                    format!(
-                        "READ stream={} len={} (delayed){preview}",
-                        self.selected_in.0,
-                        rec.len()
-                    ),
-                );
+                if g.trace.is_enabled() {
+                    let preview = g.trace.preview(&rec);
+                    g.trace_stage(
+                        self.stage_id,
+                        format!(
+                            "READ stream={} len={} (delayed){preview}",
+                            self.selected_in.0,
+                            rec.len()
+                        ),
+                    );
+                }
             }
             let preview = {
                 let g = self.shared.borrow();
@@ -524,15 +526,17 @@ impl StageCtx {
                 ReadOutcome::Record(r) => {
                     {
                         let g = self.shared.borrow();
-                        let preview = g.trace.preview(&r);
-                        g.trace_stage(
-                            self.stage_id,
-                            format!(
-                                "READ stream={} len={}{preview}",
-                                self.selected_in.0,
-                                r.len()
-                            ),
-                        );
+                        if g.trace.is_enabled() {
+                            let preview = g.trace.preview(&r);
+                            g.trace_stage(
+                                self.stage_id,
+                                format!(
+                                    "READ stream={} len={}{preview}",
+                                    self.selected_in.0,
+                                    r.len()
+                                ),
+                            );
+                        }
                     }
                     let rec = {
                         let g = self.shared.borrow();
@@ -552,10 +556,12 @@ impl StageCtx {
                 ReadOutcome::Eof => {
                     {
                         let g = self.shared.borrow();
-                        g.trace_stage(
-                            self.stage_id,
-                            format!("READ stream={} EOF", self.selected_in.0),
-                        );
+                        if g.trace.is_enabled() {
+                            g.trace_stage(
+                                self.stage_id,
+                                format!("READ stream={} EOF", self.selected_in.0),
+                            );
+                        }
                     }
                     self.debug_boundary(DebugEventKind::ReadEof {
                         stream: self.selected_in,
@@ -568,10 +574,12 @@ impl StageCtx {
                 ReadOutcome::Severed => {
                     {
                         let g = self.shared.borrow();
-                        g.trace_stage(
-                            self.stage_id,
-                            format!("READ stream={} SEVERED", self.selected_in.0),
-                        );
+                        if g.trace.is_enabled() {
+                            g.trace_stage(
+                                self.stage_id,
+                                format!("READ stream={} SEVERED", self.selected_in.0),
+                            );
+                        }
                     }
                     self.debug_boundary(DebugEventKind::ReadSevered {
                         stream: self.selected_in,
@@ -582,10 +590,12 @@ impl StageCtx {
                     {
                         let mut g = self.shared.borrow_mut();
                         g.stages[self.stage_id.0].waiting_read = Some(self.selected_in);
-                        g.trace_stage(
-                            self.stage_id,
-                            format!("READ stream={} wait", self.selected_in.0),
-                        );
+                        if g.trace.is_enabled() {
+                            g.trace_stage(
+                                self.stage_id,
+                                format!("READ stream={} wait", self.selected_in.0),
+                            );
+                        }
                         g.emit_debug(
                             self.stage_id,
                             DebugEventKind::ReadWait {
@@ -618,15 +628,17 @@ impl StageCtx {
         if let Some(rec) = self.delayed.take() {
             {
                 let g = self.shared.borrow();
-                let preview = g.trace.preview(&rec);
-                g.trace_stage(
-                    self.stage_id,
-                    format!(
-                        "READ stream={} len={} (delayed){preview}",
-                        self.selected_in.0,
-                        rec.len()
-                    ),
-                );
+                if g.trace.is_enabled() {
+                    let preview = g.trace.preview(&rec);
+                    g.trace_stage(
+                        self.stage_id,
+                        format!(
+                            "READ stream={} len={} (delayed){preview}",
+                            self.selected_in.0,
+                            rec.len()
+                        ),
+                    );
+                }
             }
             let preview = {
                 let g = self.shared.borrow();
@@ -655,11 +667,13 @@ impl StageCtx {
                     ReadOutcome::Record(r) => {
                         {
                             let g = self.shared.borrow();
-                            let preview = g.trace.preview(&r);
-                            g.trace_stage(
-                                self.stage_id,
-                                format!("READ stream={} len={}{preview}", stream.0, r.len()),
-                            );
+                            if g.trace.is_enabled() {
+                                let preview = g.trace.preview(&r);
+                                g.trace_stage(
+                                    self.stage_id,
+                                    format!("READ stream={} len={}{preview}", stream.0, r.len()),
+                                );
+                            }
                         }
                         let preview = {
                             let g = self.shared.borrow();
@@ -677,10 +691,12 @@ impl StageCtx {
                     ReadOutcome::Severed => {
                         {
                             let g = self.shared.borrow();
-                            g.trace_stage(
-                                self.stage_id,
-                                format!("READ stream={} SEVERED", stream.0),
-                            );
+                            if g.trace.is_enabled() {
+                                g.trace_stage(
+                                    self.stage_id,
+                                    format!("READ stream={} SEVERED", stream.0),
+                                );
+                            }
                         }
                         self.debug_boundary(DebugEventKind::ReadSevered { stream });
                         return Err(PipeError::Severed);
@@ -939,9 +955,11 @@ impl StageCtx {
     ///
     /// Network stages drop `PARALLEL` to 1 so each request lines up with a step.
     pub fn debug_stepping(&self) -> bool {
-        self.shared.borrow().debug.as_ref().is_some_and(|d| {
-            matches!(d.borrow().policy, crate::debug::DebugPolicy::Step)
-        })
+        self.shared
+            .borrow()
+            .debug
+            .as_ref()
+            .is_some_and(|d| matches!(d.borrow().policy, crate::debug::DebugPolicy::Step))
     }
 
     /// Yield while an out-of-process helper has not sent its next command.
@@ -977,15 +995,17 @@ impl StageCtx {
                 WriteOutcome::Accepted => {
                     {
                         let g = self.shared.borrow();
-                        let preview = g.trace.preview(&record);
-                        g.trace_stage(
-                            self.stage_id,
-                            format!(
-                                "WRITE stream={} len={}{preview}",
-                                self.selected_out.0,
-                                record.len()
-                            ),
-                        );
+                        if g.trace.is_enabled() {
+                            let preview = g.trace.preview(&record);
+                            g.trace_stage(
+                                self.stage_id,
+                                format!(
+                                    "WRITE stream={} len={}{preview}",
+                                    self.selected_out.0,
+                                    record.len()
+                                ),
+                            );
+                        }
                     }
                     let preview = {
                         let g = self.shared.borrow();
@@ -1005,10 +1025,12 @@ impl StageCtx {
                 WriteOutcome::Severed => {
                     {
                         let g = self.shared.borrow();
-                        g.trace_stage(
-                            self.stage_id,
-                            format!("WRITE stream={} SEVERED", self.selected_out.0),
-                        );
+                        if g.trace.is_enabled() {
+                            g.trace_stage(
+                                self.stage_id,
+                                format!("WRITE stream={} SEVERED", self.selected_out.0),
+                            );
+                        }
                     }
                     self.debug_boundary(DebugEventKind::WriteSevered {
                         stream: self.selected_out,
@@ -1018,15 +1040,17 @@ impl StageCtx {
                 WriteOutcome::NoConnection => {
                     {
                         let g = self.shared.borrow();
-                        let preview = g.trace.preview(&record);
-                        g.trace_stage(
-                            self.stage_id,
-                            format!(
-                                "WRITE stream={} discard (null-ended) len={}{preview}",
-                                self.selected_out.0,
-                                record.len()
-                            ),
-                        );
+                        if g.trace.is_enabled() {
+                            let preview = g.trace.preview(&record);
+                            g.trace_stage(
+                                self.stage_id,
+                                format!(
+                                    "WRITE stream={} discard (null-ended) len={}{preview}",
+                                    self.selected_out.0,
+                                    record.len()
+                                ),
+                            );
+                        }
                     }
                     let preview = {
                         let g = self.shared.borrow();
@@ -1047,10 +1071,12 @@ impl StageCtx {
                     {
                         let mut g = self.shared.borrow_mut();
                         g.stages[self.stage_id.0].waiting_write = Some(self.selected_out);
-                        g.trace_stage(
-                            self.stage_id,
-                            format!("WRITE stream={} wait", self.selected_out.0),
-                        );
+                        if g.trace.is_enabled() {
+                            g.trace_stage(
+                                self.stage_id,
+                                format!("WRITE stream={} wait", self.selected_out.0),
+                            );
+                        }
                         g.emit_debug(
                             self.stage_id,
                             DebugEventKind::WriteWait {

@@ -11,3 +11,6 @@ rust-version.workspace = true
 [dependencies]
 corosensei = { workspace = true }
 thiserror = { workspace = true }
+# Same JSON object records as pipe-stages (preserve_order). Cached on Record so
+# $field stages do not re-parse. Not a public JSON API.
+serde_json = { version = "1", features = ["preserve_order"] }

@@ -3,7 +3,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use pipe_core::{PipelineBuilder, Record, StageCtx, StreamId};
+use pipe_core::{PipelineBuilder, Record, StageCtx, StreamId, TraceConfig};
 use pipe_stages::{run_spec, StageRegistry};
 
 fn run_spec_collect(spec: &str) -> Vec<String> {
@@ -940,4 +940,67 @@ fn json_objects_operands_and_jsonl_lines() {
     ]);
     assert_eq!(out.len(), 3);
     assert_eq!(out[1], r#"{"branch":"Harbor"}"#);
+}
+
+#[test]
+fn change_after_cached_json_is_visible_to_field_locate() {
+    let hit = run_spec_collect(
+        r#"literal {"category":"C","flag":false} | json add $x = 1 | change $category /C/X/ | locate $category /X/"#,
+    );
+    assert_eq!(hit.len(), 1, "{hit:?}");
+    assert!(hit[0].contains(r#""category":"X""#), "{}", hit[0]);
+    let miss = run_spec_collect(
+        r#"literal {"category":"C","flag":false} | json add $x = 1 | change $category /C/X/ | locate $category /C/"#,
+    );
+    assert!(miss.is_empty(), "{miss:?}");
+}
+
+#[test]
+fn spec_after_cached_json_is_visible_to_field_locate() {
+    let hit = run_spec_collect(
+        r#"literal {"category":"C"} | json add $x = 1 | spec /{"category":"Z"}/ 1 | locate $category /Z/"#,
+    );
+    assert_eq!(hit.len(), 1, "{hit:?}");
+    assert_eq!(hit[0], r#"{"category":"Z"}"#);
+    let miss = run_spec_collect(
+        r#"literal {"category":"C"} | json add $x = 1 | spec /{"category":"Z"}/ 1 | locate $category /C/"#,
+    );
+    assert!(miss.is_empty(), "{miss:?}");
+}
+
+#[test]
+fn copy_after_cached_json_still_locates_field() {
+    let out = run_spec_collect(
+        r#"literal {"category":"C"} | json add $x = 1 | copy | locate $category /C/"#,
+    );
+    assert_eq!(out.len(), 1, "{out:?}");
+}
+
+#[test]
+fn trace_on_write_read_preview_includes_record_text() {
+    let buf = Rc::new(RefCell::new(Vec::new()));
+    let mut b = PipelineBuilder::new().with_trace(TraceConfig::capture(Rc::clone(&buf)));
+    let src = b.add_stage("src", emit(&[r#"{"a":1}"#]));
+    let loc = b.add_stage(
+        "LOCATE",
+        StageRegistry::default()
+            .create("LOCATE", vec!["$a".into(), "/1/".into()])
+            .expect("LOCATE"),
+    );
+    let out = Rc::new(RefCell::new(Vec::new()));
+    let sink_p = b.add_stage("p", sink(Rc::clone(&out)));
+    b.connect_primary(src, loc);
+    b.connect_primary(loc, sink_p);
+    b.run().unwrap();
+    assert_eq!(*out.borrow(), vec![r#"{"a":1}"#]);
+    let joined = buf.borrow().join("\n");
+    assert!(
+        joined.contains(r#"WRITE stream=0 len=7 {"a":1}"#)
+            || joined.contains("WRITE stream=0 len=7 \"{\\\"a\\\":1}\""),
+        "{joined}"
+    );
+    assert!(
+        joined.contains("READ stream=0 len=7") && joined.contains("a"),
+        "{joined}"
+    );
 }

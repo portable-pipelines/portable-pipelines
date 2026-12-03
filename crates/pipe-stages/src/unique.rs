@@ -13,7 +13,7 @@ use crate::common::{is_anycase, matches_abbrev};
 use crate::input_range::{
     extract_input_range, looks_like_input_range_start, parse_input_range, parse_xorc, InputRange,
 };
-use crate::missing_field::note_missing_json_field;
+use crate::missing_field::note_missing_json_field_bytes;
 
 pub fn unique(args: Vec<String>) -> Box<dyn FnOnce(&mut StageCtx)> {
     Box::new(move |ctx| {
@@ -314,7 +314,7 @@ fn extract_field(record: &[u8], field: &KeyField) -> Vec<u8> {
 fn note_unique_keys(ctx: &mut StageCtx, rec: &[u8], spec: &UniqueSpec) {
     for field in &spec.fields {
         if let Some(range) = &field.range {
-            note_missing_json_field(ctx, "UNIQUE", rec, range);
+            note_missing_json_field_bytes(ctx, "UNIQUE", rec, range);
         }
     }
 }

@@ -8,7 +8,9 @@
 //! records. `JSON SPLIT` expands an array field.
 
 use std::fmt;
+use std::sync::Arc;
 
+use pipe_core::Record;
 use serde_json::{Map, Number, Value};
 
 /// One step in `$items.0.sku` / `$items[0].sku`.
@@ -57,6 +59,24 @@ pub fn write_json_object(value: &Value) -> Result<String, String> {
         return Err("record is not a JSON object".into());
     }
     serde_json::to_string(value).map_err(|e| format!("cannot write JSON ({e})"))
+}
+
+/// Bytes plus the object they encode, so later `$field` stages skip a re-parse.
+pub fn record_from_json_object(value: Value) -> Result<Record, String> {
+    let text = write_json_object(&value)?;
+    Ok(Record::from(text).with_json(value))
+}
+
+/// Parse at most once: reuse a cached object, otherwise parse and store it.
+pub fn ensure_json_object(record: &mut Record) -> Result<Arc<Value>, String> {
+    if let Some(v) = record.cached_json_arc() {
+        return Ok(v);
+    }
+    let value = parse_json_object(record.as_bytes())?;
+    record.set_cached_json(value);
+    record
+        .cached_json_arc()
+        .ok_or_else(|| "record is not a JSON object".to_string())
 }
 
 /// `$qty`, `$a.b`, `$items.0.sku`, or `$items[0].sku`.
@@ -202,7 +222,12 @@ pub fn lookup_json_path<'a>(
     Ok(Some(cur))
 }
 
-pub fn lookup_json_field(record: &[u8], path: &[FieldSeg]) -> Result<Option<Value>, String> {
+pub fn lookup_json_field(record: &mut Record, path: &[FieldSeg]) -> Result<Option<Value>, String> {
+    let value = ensure_json_object(record)?;
+    Ok(lookup_json_path(value.as_ref(), path)?.cloned())
+}
+
+pub fn lookup_json_field_bytes(record: &[u8], path: &[FieldSeg]) -> Result<Option<Value>, String> {
     let value = parse_json_object(record)?;
     Ok(lookup_json_path(&value, path)?.cloned())
 }
@@ -245,7 +270,7 @@ pub fn display_json_value(value: &Value) -> Vec<u8> {
 }
 
 pub fn extract_json_field_bytes(record: &[u8], path: &[FieldSeg]) -> Vec<u8> {
-    match lookup_json_field(record, path) {
+    match lookup_json_field_bytes(record, path) {
         Ok(Some(v)) => display_json_value(&v),
         Ok(None) | Err(_) => Vec::new(),
     }
@@ -1084,6 +1109,33 @@ mod tests {
         assert_eq!(set_v["aisles"]["0"], "Kids");
         assert!(delete_json_path(&mut set_v, &one).unwrap());
         assert!(set_v["aisles"].get("1").is_none());
+    }
+
+    #[test]
+    fn ensure_json_object_parses_at_most_once() {
+        let mut rec = Record::from(br#"{"a":1}"#.as_slice());
+        assert!(!rec.has_cached_json());
+        let first = ensure_json_object(&mut rec).unwrap();
+        assert!(rec.has_cached_json());
+        let second = ensure_json_object(&mut rec).unwrap();
+        assert!(std::sync::Arc::ptr_eq(&first, &second));
+        let path = parse_json_field_ref("$a").unwrap();
+        assert_eq!(
+            lookup_json_field(&mut rec, &path).unwrap(),
+            Some(Value::from(1))
+        );
+        assert!(std::sync::Arc::ptr_eq(
+            &first,
+            &rec.cached_json_arc().unwrap()
+        ));
+    }
+
+    #[test]
+    fn record_from_json_object_attaches_matching_cache() {
+        let rec = record_from_json_object(serde_json::json!({"a": 1})).unwrap();
+        assert!(rec.has_cached_json());
+        assert_eq!(rec.as_bytes(), br#"{"a":1}"#);
+        assert_eq!(rec.cached_json(), Some(&serde_json::json!({"a": 1})));
     }
 
     #[test]

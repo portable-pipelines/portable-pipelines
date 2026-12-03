@@ -28,12 +28,12 @@ use arrow_array::{Array, RecordBatch};
 use arrow_schema::{DataType, TimeUnit};
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use parquet::arrow::ProjectionMask;
-use pipe_core::{Record, StageCtx, StreamId};
+use pipe_core::{StageCtx, StreamId};
 use serde_json::{Map, Number, Value};
 
 use crate::civil::{civil_from_days, from_unix_seconds};
 use crate::json_row::{
-    csv_detect_number, parse_field_path, parse_json_field_ref, write_json_object, FieldSeg,
+    csv_detect_number, parse_field_path, parse_json_field_ref, record_from_json_object, FieldSeg,
 };
 
 const NAN_NOTE: &str = "PARQUET: a NaN or infinite floating-point value was written as null";
@@ -330,14 +330,14 @@ fn read_parquet_file(
                     return false;
                 }
             };
-            let text = match write_json_object(&value) {
-                Ok(s) => s,
+            let rec = match record_from_json_object(value) {
+                Ok(r) => r,
                 Err(e) => {
                     ctx.fail(format!("PARQUET: {e}"));
                     return false;
                 }
             };
-            if ctx.write(Record::from(text)).is_err() {
+            if ctx.write(rec).is_err() {
                 return false;
             }
         }

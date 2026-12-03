@@ -28,7 +28,7 @@ use pipe_core::{Record, StageCtx, StreamId};
 
 use crate::common::{is_anycase, matches_abbrev};
 use crate::input_range::{looks_like_input_range_start, parse_input_range, parse_xorc, InputRange};
-use crate::missing_field::extract_key_noted;
+use crate::missing_field::extract_key_noted_bytes;
 
 const TERTIARY: StreamId = StreamId(2);
 const QUATERNARY: StreamId = StreamId(3);
@@ -479,7 +479,7 @@ fn ingest_master(
             return false;
         }
     };
-    let key = match extract_key_noted(
+    let key = match extract_key_noted_bytes(
         ctx,
         "LOOKUP",
         &body,
@@ -648,7 +648,7 @@ fn handle_detail(
             return false;
         }
     };
-    let key = match extract_key_noted(ctx, "LOOKUP", &body, spec.detail_range.as_ref()) {
+    let key = match extract_key_noted_bytes(ctx, "LOOKUP", &body, spec.detail_range.as_ref()) {
         Ok(k) => k,
         Err(e) => {
             ctx.fail(format!("LOOKUP: {e}"));
@@ -699,7 +699,7 @@ fn handle_delete(
 ) -> bool {
     // Write quaternary output before the delete record is consumed (p.420).
     ctx.delay_record(rec.clone());
-    let key = match extract_key_noted(
+    let key = match extract_key_noted_bytes(
         ctx,
         "LOOKUP",
         rec.as_bytes(),

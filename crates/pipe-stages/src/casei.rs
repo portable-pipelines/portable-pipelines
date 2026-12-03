@@ -15,7 +15,7 @@
 use pipe_core::{Record, StageCtx, StreamId};
 
 use crate::input_range::{looks_like_input_range_start, parse_input_range, InputRange};
-use crate::missing_field::extract_range_noted_lossy;
+use crate::missing_field::extract_range_noted_lossy_bytes;
 use crate::registry::StageRegistry;
 
 pub fn casei(args: Vec<String>) -> Box<dyn FnOnce(&mut StageCtx)> {
@@ -80,7 +80,7 @@ fn parse_casei(args: &[String]) -> Result<CaseiSpec, String> {
 
 fn transform(ctx: &mut StageCtx, record: &[u8], spec: &CaseiSpec) -> Vec<u8> {
     let mut bytes = match &spec.range {
-        Some(range) => extract_range_noted_lossy(ctx, "CASEI", record, range),
+        Some(range) => extract_range_noted_lossy_bytes(ctx, "CASEI", record, range),
         None => record.to_vec(),
     };
     for b in &mut bytes {

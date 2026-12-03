@@ -11,8 +11,8 @@ use pipe_net::{
 use serde_json::{Map, Value};
 
 use crate::json_row::{
-    display_json_value, lookup_json_path, parse_field_path, parse_json_field_ref, parse_json_object,
-    set_json_path, write_json_object, FieldSeg,
+    display_json_value, lookup_json_path, parse_field_path, parse_json_field_ref,
+    parse_json_object, record_from_json_object, set_json_path, FieldSeg,
 };
 use crate::missing_field::{missing_field_message, MissingJsonField};
 
@@ -221,10 +221,7 @@ pub fn parse_http(args: &[String]) -> Result<HttpSpec, String> {
                 return Err("AUTH AZURE is not implemented".into());
             }
             "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" => {
-                return Err(format!(
-                    "HTTP method {} must be the first operand",
-                    args[i]
-                ));
+                return Err(format!("HTTP method {} must be the first operand", args[i]));
             }
             _ => {
                 if url.is_some() {
@@ -241,8 +238,7 @@ pub fn parse_http(args: &[String]) -> Result<HttpSpec, String> {
 
     if method == Method::Delete && !write {
         return Err(
-            "DELETE requires the WRITE keyword (add WRITE to confirm you want to delete)"
-                .into(),
+            "DELETE requires the WRITE keyword (add WRITE to confirm you want to delete)".into(),
         );
     }
     if matches!(output, OutputMode::Lines) && json {
@@ -288,9 +284,7 @@ fn looks_like_keyword(u: &str) -> bool {
 }
 
 fn literal_secret_message(name: &str) -> String {
-    format!(
-        "a literal value for {name} is not allowed; use HEADER {name} ENV variable"
-    )
+    format!("a literal value for {name} is not allowed; use HEADER {name} ENV variable")
 }
 
 fn field_token(tok: &str) -> Result<(Vec<FieldSeg>, String), String> {
@@ -316,8 +310,7 @@ fn parse_positive(tok: Option<&String>, name: &str) -> Result<u64, String> {
 
 fn parse_u32(tok: Option<&String>, name: &str) -> Result<u32, String> {
     let tok = tok.ok_or_else(|| format!("{name} requires a number"))?;
-    tok.parse()
-        .map_err(|_| format!("{name} requires a number"))
+    tok.parse().map_err(|_| format!("{name} requires a number"))
 }
 
 struct Pending {
@@ -387,7 +380,11 @@ fn run_http(ctx: &mut StageCtx, spec: HttpSpec) {
     }
 
     loop {
-        let cap = if ctx.debug_stepping() { 1 } else { spec.parallel };
+        let cap = if ctx.debug_stepping() {
+            1
+        } else {
+            spec.parallel
+        };
 
         while !eof && in_flight < cap && spec.limit.map(|n| sent < n).unwrap_or(true) {
             if !ctx.output_connected(StreamId::PRIMARY)
@@ -644,14 +641,7 @@ fn emit_result(
                     redactor.redact(&meta.url),
                     resp.status
                 );
-                write_failure(
-                    ctx,
-                    spec,
-                    &meta,
-                    Some(resp.status),
-                    &msg,
-                    &redactor,
-                )
+                write_failure(ctx, spec, &meta, Some(resp.status), &msg, &redactor)
             }
         }
         Err(err) => {
@@ -704,13 +694,13 @@ fn success_records(
         }
         OutputMode::Envelope => {
             let env = envelope_value(spec, &resp, redactor)?;
-            Ok(vec![Record::from(write_json_object(&env)?)])
+            Ok(vec![record_from_json_object(env)?])
         }
         OutputMode::Into(path, _spelled) => {
             let mut obj = parse_json_object(meta.input.as_bytes())?;
             let added = response_value(spec, &resp)?;
             set_json_path(&mut obj, path, added, true)?;
-            Ok(vec![Record::from(write_json_object(&obj)?)])
+            Ok(vec![record_from_json_object(obj)?])
         }
         OutputMode::Body => {
             if spec.json {
@@ -718,7 +708,7 @@ fn success_records(
                 if !v.is_object() {
                     return Err("response body is not a JSON object".into());
                 }
-                Ok(vec![Record::from(write_json_object(&v)?)])
+                Ok(vec![record_from_json_object(v)?])
             } else {
                 Ok(vec![Record::from(resp.body)])
             }
@@ -803,9 +793,8 @@ fn failure_record(
         None => map.insert("status".into(), Value::Null),
     };
     map.insert("error".into(), Value::String(message.to_string()));
-    let json = serde_json::to_string(&Value::Object(map)).unwrap_or_else(|_| {
-        format!(r#"{{"error":"{}"}}"#, message.replace('"', "'"))
-    });
+    let json = serde_json::to_string(&Value::Object(map))
+        .unwrap_or_else(|_| format!(r#"{{"error":"{}"}}"#, message.replace('"', "'")));
     Record::from(redactor.redact(&json))
 }
 

@@ -15,7 +15,7 @@ use crate::common::{decode_dstring, is_anycase_min4, is_delimited, matches_abbre
 use crate::input_range::{
     extract_input_range, looks_like_input_range_start, parse_input_range, parse_xorc, InputRange,
 };
-use crate::missing_field::note_missing_json_field;
+use crate::missing_field::note_missing_json_field_bytes;
 
 pub fn wildcard(args: Vec<String>) -> Box<dyn FnOnce(&mut StageCtx)> {
     Box::new(move |ctx| {
@@ -307,7 +307,7 @@ fn run_selection(
                 continue;
             };
             if let Some(range) = range {
-                note_missing_json_field(ctx, verb, rec.as_bytes(), range);
+                note_missing_json_field_bytes(ctx, verb, rec.as_bytes(), range);
             }
             let stream = if selected(rec.as_bytes()) {
                 StreamId::PRIMARY
