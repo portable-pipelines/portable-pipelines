@@ -1,9 +1,13 @@
-//! PARQUET — portable stage. Reads a Parquet file as JSON object records.
+//! PARQUET — portable stage. Reads or writes a Parquet file as JSON object records.
 //!
-//! Syntax: `parquet <path> [$col ...]`. Must be first. The stage opens the
+//! Reader: `parquet <path> [$col ...]`. Must be first. The stage opens the
 //! file itself, because `<` is line-oriented. Each row is one compact JSON
 //! object. An optional `$column` list selects columns; a selected column that
 //! is missing becomes null. Rows are streamed one batch at a time.
+//!
+//! Writer: `parquet write <path> [SNAPPY|ZSTD|GZIP|LZ4|UNCOMPRESSED]`. Must
+//! not be first. SNAPPY is the default. Copies records through when the
+//! primary output is connected.
 
 use std::fs::File;
 
@@ -34,15 +38,32 @@ pub struct ParquetSpec {
     pub columns: Vec<String>,
 }
 
+pub enum ParquetOp {
+    Read(ParquetSpec),
+    Write(crate::parquet_write::ParquetWriteSpec),
+}
+
 pub fn parquet(args: Vec<String>) -> Box<dyn FnOnce(&mut StageCtx)> {
-    Box::new(move |ctx| match parse_parquet(&args) {
-        Ok(spec) => run_parquet(ctx, spec),
+    Box::new(move |ctx| match parse_parquet_op(&args) {
+        Ok(ParquetOp::Read(spec)) => run_parquet(ctx, spec),
+        Ok(ParquetOp::Write(spec)) => crate::parquet_write::run_parquet_write(ctx, spec),
         Err(e) => ctx.fail(format!("PARQUET: {e}")),
     })
 }
 
 pub fn check_parquet(args: &[String]) -> Result<(), String> {
-    parse_parquet(args).map(|_| ())
+    parse_parquet_op(args).map(|_| ())
+}
+
+pub fn parse_parquet_op(args: &[String]) -> Result<ParquetOp, String> {
+    if args
+        .first()
+        .is_some_and(|s| s.eq_ignore_ascii_case("WRITE"))
+    {
+        crate::parquet_write::parse_write(&args[1..]).map(ParquetOp::Write)
+    } else {
+        parse_parquet(args).map(ParquetOp::Read)
+    }
 }
 
 pub fn parse_parquet(args: &[String]) -> Result<ParquetSpec, String> {
@@ -572,6 +593,10 @@ mod tests {
         assert!(parse_parquet(&["f.parquet".into(), "123".into()])
             .unwrap_err()
             .contains("not a field name"));
+        match parse_parquet_op(&["write".into(), "out.parquet".into()]).unwrap() {
+            ParquetOp::Write(w) => assert_eq!(w.path, "out.parquet"),
+            ParquetOp::Read(_) => panic!("WRITE should not parse as a reader"),
+        }
     }
 
     #[test]

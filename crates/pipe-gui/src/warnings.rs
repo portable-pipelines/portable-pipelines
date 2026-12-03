@@ -65,8 +65,23 @@ pub fn collect_about(parsed: &ParsedPipeline) -> PipelineAbout {
             .map(|a| a.as_str().trim().to_string())
             .filter(|s| !s.is_empty());
         match v.as_str() {
-            "<" | "PARQUET" => {
+            "<" => {
                 if let Some(f) = file {
+                    reads.push(f);
+                }
+            }
+            "PARQUET" => {
+                let write = st
+                    .args
+                    .first()
+                    .is_some_and(|a| a.as_str().eq_ignore_ascii_case("write"));
+                if write {
+                    if let Some(f) = st.args.get(1).map(|a| a.as_str().trim().to_string()) {
+                        if !f.is_empty() {
+                            writes.push(f);
+                        }
+                    }
+                } else if let Some(f) = file {
                     reads.push(f);
                 }
             }
@@ -142,7 +157,8 @@ pub fn is_blocking_note(note: &str) -> bool {
 pub fn side_effect_note(verb: &str) -> Option<&'static str> {
     match verb.to_ascii_uppercase().as_str() {
         ">" | ">>" => Some("writes a host file"),
-        "<" | "PARQUET" => Some("reads a host file"),
+        "<" => Some("reads a host file"),
+        "PARQUET" => Some("reads or writes a host file depending on WRITE"),
         "DISK" | "FILEFAST" | "DISKFAST" | "FILEUPDATE" | "FILEAPPEND" => {
             Some("reads or writes a host file depending on position")
         }
@@ -222,6 +238,11 @@ fn stage_may_write(stage: &ParsedStage) -> bool {
             | "COMMAND"
             | "PIPECMD"
     ) || is_language_stage_verb(&stage.verb)
+        || (v == "PARQUET"
+            && stage
+                .args
+                .first()
+                .is_some_and(|a| a.as_str().eq_ignore_ascii_case("write")))
 }
 
 #[cfg(test)]
@@ -237,6 +258,27 @@ mod tests {
         let notes = collect_warnings(&parsed, &topo, &StageRegistry::default());
         assert!(notes.iter().any(|n| n.contains("writes a host file")));
         assert!(notes.iter().any(|n| n.contains("Run is required")));
+    }
+
+    #[test]
+    fn parquet_write_is_a_host_file_write() {
+        let parsed =
+            parse_pipeline(r#"literal {"customer":"Ann"} | parquet write out.parquet | hole"#)
+                .unwrap();
+        let about = collect_about(&parsed);
+        assert_eq!(about.writes, vec!["out.parquet".to_string()]);
+        let topo = inspect_topology(&parsed);
+        let notes = collect_warnings(&parsed, &topo, &StageRegistry::default());
+        assert!(
+            notes
+                .iter()
+                .any(|n| n.contains("reads or writes a host file")),
+            "{notes:?}"
+        );
+        assert!(
+            notes.iter().any(|n| n.contains("Run is required")),
+            "{notes:?}"
+        );
     }
 
     #[test]

@@ -71,7 +71,9 @@ pub fn file_operands(raw: &str) -> Vec<String> {
 
 /// Host path (first token, `/tmp/x` is not a dstring) plus remaining words.
 ///
-/// Used by FILERAND and FILESLOW, which take a path and then ranges or FROM.
+/// Remaining quoted tokens keep spaces, so `parquet write "/tmp/my file.parquet"`
+/// is one path. FILERAND and FILESLOW use the same scanner for a path then ranges
+/// or FROM.
 pub fn file_then_words(raw: &str) -> Vec<String> {
     let raw = raw.trim();
     if raw.is_empty() {
@@ -79,7 +81,35 @@ pub fn file_then_words(raw: &str) -> Vec<String> {
     }
     let (path, rest) = split_file_path_then_rest(raw);
     let mut out = vec![path];
-    out.extend(rest.split_whitespace().map(str::to_string));
+    out.extend(quoted_words(rest));
+    out
+}
+
+/// Remaining operands: quoted tokens keep spaces; unquoted tokens split on blanks.
+fn quoted_words(rest: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut s = rest.trim();
+    while !s.is_empty() {
+        let bytes = s.as_bytes();
+        if !bytes.is_empty() && (bytes[0] == b'"' || bytes[0] == b'\'') {
+            let q = bytes[0] as char;
+            if let Some(end) = s[1..].find(q) {
+                out.push(s[1..1 + end].to_string());
+                s = s[1 + end + q.len_utf8()..].trim_start();
+                continue;
+            }
+        }
+        match s.split_once(char::is_whitespace) {
+            Some((w, rest)) => {
+                out.push(w.to_string());
+                s = rest.trim_start();
+            }
+            None => {
+                out.push(s.to_string());
+                break;
+            }
+        }
+    }
     out
 }
 
@@ -458,6 +488,22 @@ mod tests {
         assert_eq!(
             operands_for_stage("PARQUET", "\"/tmp/my file.parquet\" $qty"),
             vec!["/tmp/my file.parquet".to_string(), "$qty".to_string()]
+        );
+        assert_eq!(
+            operands_for_stage("PARQUET", "write /tmp/out.parquet SNAPPY"),
+            vec![
+                "write".to_string(),
+                "/tmp/out.parquet".to_string(),
+                "SNAPPY".to_string()
+            ]
+        );
+        assert_eq!(
+            operands_for_stage("PARQUET", "write \"/tmp/my file.parquet\" gzip"),
+            vec![
+                "write".to_string(),
+                "/tmp/my file.parquet".to_string(),
+                "gzip".to_string()
+            ]
         );
         assert_eq!(
             operands_for_stage("EOFBACK", "> /tmp/eofback-out.txt"),

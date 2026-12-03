@@ -166,9 +166,17 @@ mod tests {
         ok("PARQUET", "orders.parquet $customer $amount");
         ok("parquet", "\"my file.parquet\" $qty");
         ok("PARQUET", "/tmp/x.parquet region");
+        ok("PARQUET", "write out.parquet");
+        ok("PARQUET", "WRITE out.parquet SNAPPY");
+        ok("parquet", "write /tmp/x.parquet gzip");
+        ok("PARQUET", "write out.parquet LZ4");
+        ok("PARQUET", "write out.parquet UNCOMPRESSED");
         err_contains("PARQUET", "", "path is required");
         err_contains("PARQUET", "orders.parquet $books.0.title", "top-level");
         err_contains("PARQUET", "orders.parquet 123", "not a field name");
+        err_contains("PARQUET", "write", "path");
+        err_contains("PARQUET", "write out.parquet BROTLI", "compression");
+        err_contains("PARQUET", "write out.parquet SNAPPY extra", "unrecognized");
     }
 
     #[cfg(feature = "http")]

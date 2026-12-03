@@ -16,7 +16,7 @@ Here is how the page is laid out, so you can jump to what you need:
 2. How a record holds fields, how to write a field path, and each JSON
    subcommand.
 3. Reading and writing CSV.
-4. Reading a Parquet file.
+4. Reading and writing a Parquet file.
 5. Using a field in SORT, LOCATE, CHANGE, COLLATE, and LOOKUP, then a longer
    walkthrough of nested documents (library branches that each hold a
    `books` array).
@@ -1278,6 +1278,8 @@ PIPE: CSV: record is not a JSON object
 ```text
 parquet examples\orders.parquet
 parquet examples\orders.parquet $customer $qty
+parquet write orders-out.parquet
+parquet write orders-out.parquet ZSTD
 ```
 
 `PARQUET` reads a Parquet file and writes one JSON object record per row. It
@@ -1335,6 +1337,63 @@ string keys become JSON arrays and objects. Null stays null.
 
 A missing or unreadable file fails the stage the same way a missing path
 fails `<`.
+
+### PARQUET WRITE
+
+`parquet write` reads JSON object records and writes a Parquet file. It
+must not be the first stage. When its primary output is connected, each
+record is copied through, the same way `>` copies through. SNAPPY is the
+default codec. You can also ask for ZSTD, GZIP, LZ4, or UNCOMPRESSED.
+
+The schema comes from the records as they arrive. Each field's type is
+the type of its first non-null value: a boolean, an integer, a float, a
+string, a nested array, or a nested object. A field that stays null
+becomes optional UTF-8. A later record that omits a field writes null.
+Extra keys that were not in the first object are ignored, the same way
+`csv write` ignores extra keys. A value whose type does not match the
+schema fails the stage and names the field, the record, and the types.
+
+This command reads the sales CSV, writes a Parquet file, and prints the
+same JSON objects:
+
+```text
+pipe "< examples\orders.csv | csv | parquet write orders-out.parquet | console"
+```
+
+```text
+{"customer":"Ann","amount":120,"region":"East","qty":3}
+{"customer":"Ben","amount":80,"region":"West","qty":1}
+{"customer":"Cam","amount":200,"region":"East","qty":2}
+```
+
+Read that file back with the PARQUET reader:
+
+```text
+pipe "parquet orders-out.parquet | console"
+```
+
+```text
+{"customer":"Ann","amount":120,"region":"East","qty":3}
+{"customer":"Ben","amount":80,"region":"West","qty":1}
+{"customer":"Cam","amount":200,"region":"East","qty":2}
+```
+
+Plain text is not a JSON object, so WRITE fails:
+
+```text
+pipe "< examples\notes.txt | parquet write notes.parquet | hole"
+```
+
+```text
+PIPE: PARQUET WRITE: record is not a JSON object
+... Issued from stage 2 of pipeline 1
+... Running "parquet write notes.parquet"
+```
+
+The GUI lists PARQUET under Device drivers. Drop it at the start of a
+graph to read a file, or after another stage and add `write` plus a path
+to write one. It has one input and one output; the output connection is
+optional on WRITE.
 
 ---
 
