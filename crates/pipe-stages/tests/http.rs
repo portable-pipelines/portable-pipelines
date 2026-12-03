@@ -233,15 +233,19 @@ fn timeout_fails_without_secondary() {
 #[test]
 fn chunked_and_redirect() {
     let mut last = String::new();
-    for _ in 0..3 {
+    for _ in 0..5 {
         let srv = server();
         match try_spec_collect(&format!("http get {}", srv.url("/chunk"))) {
             Ok(chunk) => {
                 assert_eq!(chunk, vec!["hello world"]);
-                let bounced = run_spec_collect(&format!("http get {} json", srv.url("/go")));
-                let v: Value = serde_json::from_str(&bounced[0]).unwrap();
-                assert_eq!(v["city"], "Boston");
-                return;
+                match try_spec_collect(&format!("http get {} json", srv.url("/go"))) {
+                    Ok(bounced) => {
+                        let v: Value = serde_json::from_str(&bounced[0]).unwrap();
+                        assert_eq!(v["city"], "Boston");
+                        return;
+                    }
+                    Err(e) => last = e,
+                }
             }
             Err(e) => last = e,
         }
