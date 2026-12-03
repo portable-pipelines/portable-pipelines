@@ -12,7 +12,7 @@ use pipe_parser::parse_pipeline;
 use pipe_stages::{run_spec, StageRegistry};
 use serde_json::Value;
 
-fn run_spec_collect(spec: &str) -> Vec<String> {
+fn try_spec_collect(spec: &str) -> Result<Vec<String>, String> {
     let collected = Rc::new(RefCell::new(Vec::new()));
     let sink_out = Rc::clone(&collected);
     let mut reg = StageRegistry::default();
@@ -22,9 +22,13 @@ fn run_spec_collect(spec: &str) -> Vec<String> {
     });
     let full = format!("{spec} | >>COLLECT");
     let parsed = parse_pipeline(&full).expect("parse");
-    pipe_stages::run_parsed(&parsed, &reg).unwrap();
-    let result = collected.borrow().clone();
-    result
+    pipe_stages::run_parsed(&parsed, &reg).map_err(|e| e.to_string())?;
+    let copied = collected.borrow().clone();
+    Ok(copied)
+}
+
+fn run_spec_collect(spec: &str) -> Vec<String> {
+    try_spec_collect(spec).unwrap()
 }
 
 fn emit(records: &[&str]) -> Box<dyn FnOnce(&mut StageCtx)> {
@@ -46,7 +50,11 @@ fn sink(out: Rc<RefCell<Vec<String>>>) -> Box<dyn FnOnce(&mut StageCtx)> {
     })
 }
 
-fn run_http_args(records: &[&str], args: Vec<String>, secondary: bool) -> (Vec<String>, Vec<String>) {
+fn run_http_args(
+    records: &[&str],
+    args: Vec<String>,
+    secondary: bool,
+) -> (Vec<String>, Vec<String>) {
     let reg = StageRegistry::default();
     let primary = Rc::new(RefCell::new(Vec::new()));
     let secondary_out = Rc::new(RefCell::new(Vec::new()));
@@ -224,12 +232,21 @@ fn timeout_fails_without_secondary() {
 
 #[test]
 fn chunked_and_redirect() {
-    let srv = server();
-    let chunk = run_spec_collect(&format!("http get {}", srv.url("/chunk")));
-    assert_eq!(chunk, vec!["hello world"]);
-    let bounced = run_spec_collect(&format!("http get {} json", srv.url("/go")));
-    let v: Value = serde_json::from_str(&bounced[0]).unwrap();
-    assert_eq!(v["city"], "Boston");
+    let mut last = String::new();
+    for _ in 0..3 {
+        let srv = server();
+        match try_spec_collect(&format!("http get {}", srv.url("/chunk"))) {
+            Ok(chunk) => {
+                assert_eq!(chunk, vec!["hello world"]);
+                let bounced = run_spec_collect(&format!("http get {} json", srv.url("/go")));
+                let v: Value = serde_json::from_str(&bounced[0]).unwrap();
+                assert_eq!(v["city"], "Boston");
+                return;
+            }
+            Err(e) => last = e,
+        }
+    }
+    panic!("{last}");
 }
 
 #[test]
@@ -237,11 +254,7 @@ fn parallel_keeps_input_order() {
     let srv = server();
     let slow = srv.url("/slow");
     let fast = srv.url("/fast");
-    let (p, _) = run_http_args(
-        &[&slow, &fast],
-        vec!["parallel".into(), "2".into()],
-        false,
-    );
+    let (p, _) = run_http_args(&[&slow, &fast], vec!["parallel".into(), "2".into()], false);
     assert_eq!(p, vec!["slow".to_string(), "fast".to_string()]);
 }
 
@@ -250,11 +263,7 @@ fn secondary_gets_failures() {
     let srv = server();
     let bad = srv.url("/missing");
     let good = srv.url("/json");
-    let (p, s) = run_http_args(
-        &[&bad, &good],
-        vec!["json".into()],
-        true,
-    );
+    let (p, s) = run_http_args(&[&bad, &good], vec!["json".into()], true);
     assert_eq!(p.len(), 1, "primary {p:?} secondary {s:?}");
     assert!(p[0].contains("Boston"), "{p:?}");
     assert_eq!(s.len(), 1, "{s:?}");

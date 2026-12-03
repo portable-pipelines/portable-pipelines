@@ -1907,11 +1907,11 @@ const CATALOG: &[StageCatalogEntry] = &[
         "PARQUET",
         PaletteGroup::DeviceDrivers,
         0,
-        Some(0),
-        1,
         Some(1),
-        "PARQUET path [$column ...]",
-        "Reads a Parquet file and writes one JSON object record per row. Must be the first stage. Optional $column names select columns; a selected column that is missing is null.",
+        0,
+        Some(1),
+        "PARQUET path [$column ...] | PARQUET WRITE path [SNAPPY|ZSTD|GZIP|LZ4|UNCOMPRESSED]",
+        "Reads a Parquet file as JSON object records, or WRITE JSON object records to a Parquet file. The reader must be first. WRITE must not be first; it copies records through when its output is connected. SNAPPY is the default codec.",
         NONE,
         NONE,
     ),
@@ -2153,14 +2153,16 @@ mod tests {
 
     #[cfg(feature = "parquet")]
     #[test]
-    fn parquet_is_device_driver_with_one_output() {
+    fn parquet_is_device_driver_with_reader_and_writer() {
         let e = catalog_entry("PARQUET").unwrap();
         assert_eq!(e.group, PaletteGroup::DeviceDrivers);
         assert_eq!(e.inputs.min, 0);
-        assert_eq!(e.inputs.max, Some(0));
-        assert_eq!(e.outputs.min, 1);
+        assert_eq!(e.inputs.max, Some(1));
+        assert_eq!(e.outputs.min, 0);
         assert_eq!(e.outputs.max, Some(1));
         assert!(e.syntax.contains("$column"));
+        assert!(e.syntax.contains("WRITE"));
+        assert!(e.help.to_ascii_lowercase().contains("write"));
     }
 
     #[test]

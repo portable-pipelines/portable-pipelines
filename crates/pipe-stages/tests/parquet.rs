@@ -1,4 +1,4 @@
-//! PARQUET reader: JSON object records from a columnar file.
+//! PARQUET reader and writer: JSON object records from and to a columnar file.
 
 #![cfg(feature = "parquet")]
 
@@ -18,7 +18,7 @@ use arrow_schema::{DataType, Field};
 use parquet::arrow::ArrowWriter;
 use parquet::basic::Compression;
 use parquet::file::properties::WriterProperties;
-use pipe_core::{with_pipeline_message_sink, PipelineBuilder, StageCtx};
+use pipe_core::{with_pipeline_message_sink, PipelineBuilder, Record, StageCtx};
 use pipe_stages::{run_spec, StageRegistry};
 use serde_json::Value;
 
@@ -413,4 +413,253 @@ fn take_stops_after_one_from_builder() {
     assert_eq!(collected.borrow().len(), 1);
     let v: Value = serde_json::from_str(&collected.borrow()[0]).unwrap();
     assert_eq!(v["customer"], "Ann");
+}
+
+fn parquet_meta(path: &Path) -> (usize, Compression) {
+    let file = File::open(path).unwrap();
+    let builder =
+        parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder::try_new(file).unwrap();
+    let meta = builder.metadata();
+    let n = meta.num_row_groups();
+    let codec = meta.row_group(0).columns()[0].compression();
+    (n, codec)
+}
+
+fn parquet_field_type(path: &Path, name: &str) -> DataType {
+    let file = File::open(path).unwrap();
+    let builder =
+        parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder::try_new(file).unwrap();
+    builder
+        .schema()
+        .field_with_name(name)
+        .unwrap()
+        .data_type()
+        .clone()
+}
+
+fn emit_json(records: &[&str]) -> Box<dyn FnOnce(&mut StageCtx)> {
+    let records: Vec<String> = records.iter().map(|s| (*s).to_string()).collect();
+    Box::new(move |ctx| {
+        for rec in records {
+            if ctx.write(Record::from(rec)).is_err() {
+                break;
+            }
+        }
+    })
+}
+
+fn run_write(records: &[&str], path: &Path, extra: &[&str]) -> Result<Vec<String>, String> {
+    let collected = Rc::new(RefCell::new(Vec::new()));
+    let mut b = PipelineBuilder::new();
+    let src = b.add_stage("src", emit_json(records));
+    let mut args = vec!["write".to_string(), path.display().to_string()];
+    args.extend(extra.iter().map(|s| (*s).to_string()));
+    let stage = b.add_stage(
+        "PARQUET",
+        StageRegistry::default()
+            .create("PARQUET", args)
+            .expect("PARQUET"),
+    );
+    let sink_p = b.add_stage("sink", sink(Rc::clone(&collected)));
+    b.connect_primary(src, stage);
+    b.connect_primary(stage, sink_p);
+    b.run().map_err(|e| e.to_string())?;
+    let copied = collected.borrow().clone();
+    Ok(copied)
+}
+
+#[test]
+fn write_each_compression_round_trips() {
+    let rec = r#"{"customer":"Ann","qty":3}"#;
+    for codec in ["SNAPPY", "ZSTD", "GZIP", "LZ4", "UNCOMPRESSED"] {
+        let path = temp_path(&format!("w-{codec}"));
+        run_write(&[rec], &path, &[codec]).unwrap();
+        let out = run_spec_collect(&format!("parquet {}", path.display()));
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(out, vec![rec], "{codec}");
+    }
+}
+
+#[test]
+fn write_snappy_is_the_default_codec() {
+    let path = temp_path("default-snappy");
+    run_write(&[r#"{"n":1}"#], &path, &[]).unwrap();
+    let (_groups, codec) = parquet_meta(&path);
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(codec, Compression::SNAPPY);
+}
+
+#[test]
+fn write_nulls_missing_and_extra_fields() {
+    let path = temp_path("nulls");
+    let copied = run_write(
+        &[
+            r#"{"customer":"Ann","note":null,"qty":3}"#,
+            r#"{"customer":"Ben","extra":true}"#,
+        ],
+        &path,
+        &[],
+    )
+    .unwrap();
+    assert_eq!(copied.len(), 2);
+    let out = run_spec_collect(&format!("parquet {}", path.display()));
+    let _ = std::fs::remove_file(&path);
+    let rows: Vec<Value> = out
+        .iter()
+        .map(|s| serde_json::from_str(s).unwrap())
+        .collect();
+    assert_eq!(rows[0]["customer"], "Ann");
+    assert_eq!(rows[0]["note"], Value::Null);
+    assert_eq!(rows[0]["qty"], 3);
+    assert!(rows[0].get("extra").is_none());
+    assert_eq!(rows[1]["customer"], "Ben");
+    assert_eq!(rows[1]["note"], Value::Null);
+    assert_eq!(rows[1]["qty"], Value::Null);
+    assert!(rows[1].get("extra").is_none());
+}
+
+#[test]
+fn write_nested_object_and_array() {
+    let path = temp_path("nested-w");
+    run_write(
+        &[r#"{"branch":"Harbor","books":[{"title":"Dune","copies":3}]}"#],
+        &path,
+        &[],
+    )
+    .unwrap();
+    let titles = run_spec_collect(&format!(
+        "parquet {} | spec $books.0.title 1",
+        path.display()
+    ));
+    let copies = run_spec_collect(&format!(
+        "parquet {} | spec $books.0.copies 1",
+        path.display()
+    ));
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(titles, vec!["Dune"]);
+    assert_eq!(copies, vec!["3"]);
+}
+
+#[test]
+fn write_type_mismatch_names_field_record_and_types() {
+    let path = temp_path("mismatch");
+    let err = run_write(&[r#"{"qty":1}"#, r#"{"qty":"x"}"#], &path, &[]).unwrap_err();
+    let _ = std::fs::remove_file(&path);
+    let lower = err.to_ascii_lowercase();
+    assert!(err.contains("$qty"), "{err}");
+    assert!(err.contains("record 2"), "{err}");
+    assert!(lower.contains("string"), "{err}");
+    assert!(lower.contains("integer"), "{err}");
+}
+
+#[test]
+fn write_integer_then_float_promotes_to_float() {
+    let path = temp_path("int-then-float");
+    run_write(&[r#"{"qty":1}"#, r#"{"qty":1.5}"#], &path, &[]).unwrap();
+    assert_eq!(parquet_field_type(&path, "qty"), DataType::Float64);
+    let out = run_spec_collect(&format!("parquet {}", path.display()));
+    let _ = std::fs::remove_file(&path);
+    let rows: Vec<Value> = out
+        .iter()
+        .map(|s| serde_json::from_str(s).unwrap())
+        .collect();
+    assert_eq!(rows[0]["qty"].as_f64(), Some(1.0));
+    assert_eq!(rows[1]["qty"].as_f64(), Some(1.5));
+}
+
+#[test]
+fn write_float_then_integer_writes_integers_as_floats() {
+    let path = temp_path("float-then-int");
+    run_write(&[r#"{"qty":1.5}"#, r#"{"qty":3}"#], &path, &[]).unwrap();
+    assert_eq!(parquet_field_type(&path, "qty"), DataType::Float64);
+    let out = run_spec_collect(&format!("parquet {}", path.display()));
+    let _ = std::fs::remove_file(&path);
+    let rows: Vec<Value> = out
+        .iter()
+        .map(|s| serde_json::from_str(s).unwrap())
+        .collect();
+    assert_eq!(rows[0]["qty"].as_f64(), Some(1.5));
+    assert_eq!(rows[1]["qty"].as_f64(), Some(3.0));
+}
+
+#[test]
+fn write_float_after_flushed_integer_suggests_decimals() {
+    let path = temp_path("float-after-flush");
+    let mut rows: Vec<String> = (0..1024).map(|i| format!(r#"{{"qty":{i}}}"#)).collect();
+    rows.push(r#"{"qty":1.5}"#.to_string());
+    let refs: Vec<&str> = rows.iter().map(|s| s.as_str()).collect();
+    let err = run_write(&refs, &path, &[]).unwrap_err();
+    let _ = std::fs::remove_file(&path);
+    let lower = err.to_ascii_lowercase();
+    assert!(err.contains("$qty"), "{err}");
+    assert!(err.contains("record 1025"), "{err}");
+    assert!(lower.contains("float"), "{err}");
+    assert!(lower.contains("integer"), "{err}");
+    assert!(lower.contains("decimal"), "{err}");
+}
+
+#[test]
+fn write_copies_through_like_gt() {
+    let path = temp_path("copy");
+    let copied = run_write(&[r#"{"customer":"Ann"}"#], &path, &[]).unwrap();
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(copied, vec![r#"{"customer":"Ann"}"#]);
+}
+
+#[test]
+fn write_large_file_has_several_row_groups() {
+    let path = temp_path("groups-w");
+    let rows: Vec<String> = (0..2500).map(|i| format!(r#"{{"n":{i}}}"#)).collect();
+    let refs: Vec<&str> = rows.iter().map(|s| s.as_str()).collect();
+    run_write(&refs, &path, &[]).unwrap();
+    let (groups, _) = parquet_meta(&path);
+    let out = run_spec_collect(&format!("parquet {}", path.display()));
+    let _ = std::fs::remove_file(&path);
+    assert!(
+        groups >= 2,
+        "expected more than one row group, got {groups}"
+    );
+    assert_eq!(out.len(), 2500);
+}
+
+#[test]
+fn csv_to_parquet_to_json_matches_orders_csv() {
+    let csv = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/orders.csv");
+    let outp = temp_path("orders-round");
+    let spec = format!(
+        "< {} | csv | parquet write {} | hole",
+        csv.display(),
+        outp.display()
+    );
+    run_spec(&spec).unwrap();
+    let from_parquet = run_spec_collect(&format!("parquet {}", outp.display()));
+    let from_csv = run_spec_collect(&format!("< {} | csv", csv.display()));
+    let _ = std::fs::remove_file(&outp);
+    assert_eq!(from_parquet, from_csv);
+    assert_eq!(from_parquet.len(), 3);
+    let v: Value = serde_json::from_str(&from_parquet[0]).unwrap();
+    assert_eq!(v["customer"], "Ann");
+    assert_eq!(v["qty"], 3);
+}
+
+#[test]
+fn write_must_not_be_first() {
+    let path = temp_path("not-first");
+    let err = err_of(&format!("parquet write {} | hole", path.display()));
+    let _ = std::fs::remove_file(&path);
+    assert!(
+        err.to_ascii_lowercase().contains("must not be a first"),
+        "{err}"
+    );
+}
+
+#[test]
+fn write_rejects_non_object() {
+    let path = temp_path("plain");
+    let err = err_of(&format!(
+        "literal hello | parquet write {} | hole",
+        path.display()
+    ));
+    let _ = std::fs::remove_file(&path);
+    assert!(err.contains("not a JSON object"), "{err}");
 }

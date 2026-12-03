@@ -23,3 +23,11 @@ literal x | parquet examples/orders.parquet | hole
 %% parquet-missing-file
 parquet examples/no-such-orders.parquet | hole
 => error: file read
+
+%% parquet-write-must-not-be-first
+parquet write /tmp/portable-pipelines-parquet-write-first.parquet | hole
+=> error: must not be a first
+
+%% parquet-write-not-object
+literal hello | parquet write /tmp/portable-pipelines-parquet-write-plain.parquet | hole
+=> error: not a JSON object

@@ -2311,7 +2311,7 @@ pub fn htmltable(args: Vec<String>) -> Box<dyn FnOnce(&mut StageCtx)> {
     crate::htmltable::htmltable(args)
 }
 
-/// PARQUET — portable stage. Reads a Parquet file as JSON object records.
+/// PARQUET — portable stage. Reads or writes a Parquet file as JSON object records.
 #[cfg(feature = "parquet")]
 pub fn parquet(args: Vec<String>) -> Box<dyn FnOnce(&mut StageCtx)> {
     crate::parquet_stage::parquet(args)

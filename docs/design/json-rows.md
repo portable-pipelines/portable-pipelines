@@ -10,7 +10,7 @@ User-facing reference (copy-and-paste examples, quoting, optional `$`): [`../jso
 
 A record may be one JSON object. Built-in stages that already take an input range can then name a field (`$qty`, `$user.city`, `$books.0.title`) instead of a column. Records that are not JSON stay ordinary bytes. SPEC writes plain text, so JSON is only on the path while a later stage still wants it.
 
-The same object shape is what a later CSV / SQL / Parquet / xlsx reader or writer would produce and consume. This increment ships JSON and CSV only.
+The same object shape is what CSV and PARQUET produce and consume, and what a later SQL or xlsx reader or writer would produce and consume. JSON, CSV, and PARQUET ship today.
 
 ## 2. Record model
 
@@ -121,12 +121,21 @@ The reader takes CSV text records. The first row is the header. Later rows becom
 
 `CSV WRITE` reads JSON objects. The first object's keys (insertion order) are the header. Later objects use those keys; a missing key is empty; extra keys are ignored. Fields that contain a comma, quote, CR, LF, or a leading or trailing blank are quoted.
 
+## 5a. PARQUET stage
+
+```text
+PARQUET path [$column ...]
+PARQUET WRITE path [SNAPPY|ZSTD|GZIP|LZ4|UNCOMPRESSED]
+```
+
+The reader opens a Parquet file and writes one JSON object per row. It must be first. Optional `$column` names keep those columns. The writer reads JSON objects and writes a Parquet file. It must not be first. It copies records through when its output is connected. SNAPPY is the default codec. The schema is the first object's keys; each field's type is the first non-null value. Extra keys are ignored. Integer and float in one field become float before the first row group is written. Other type mismatches fail the stage.
+
 ## 6. What this increment leaves out
 
 - A JSON Lines file driver as its own stage (one object per line is already a record after `<`; consecutive objects that span lines or sit adjacent in one record use `JSON OBJECTS`; `JSON ARRAY` is for one array document)
 - Writing a top-level JSON array (COLLECT wraps the array in an object field)
 - Auto-growing arrays on SET / ADD
-- SQL, Parquet, xlsx
+- SQL, xlsx
 - A sidecar on `Record` (REXX/Python still see bytes)
 - `$["odd key"]` and non-identifier field names in `$` refs (CSV headers that are not identifiers need a later syntax)
 

@@ -68,6 +68,8 @@ mod pad;
 mod parcel;
 #[cfg(feature = "parquet")]
 mod parquet_stage;
+#[cfg(feature = "parquet")]
+mod parquet_write;
 mod pick;
 mod pipcmd;
 pub mod pipeline_cmd;

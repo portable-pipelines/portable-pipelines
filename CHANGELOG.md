@@ -5,16 +5,26 @@ workspace version in `Cargo.toml`.
 
 ## [Unreleased]
 
-- **PARQUET** reader stage, behind the `parquet` cargo feature (on by
-  default, and included in release archives and in pipe-gui). Syntax is
-  `parquet <path> [$column ...]`. It must be the first stage, and it
-  opens the file itself. Each row is one compact JSON object, so `$field`
-  paths work in SPEC, PICK, SORT, LOOKUP, and the rest. An optional list
-  of `$column` names selects columns; a selected column that is missing
-  is null. Rows stream one batch at a time. A missing or unreadable file
-  fails the same way a missing path fails `<`. Official `parquet` crate
-  59.3.x (arrow feature, snappy/gzip/lz4/zstd; not 60.x). User page:
-  [docs/json-and-fields.md](docs/json-and-fields.md).
+- **PARQUET** reader and writer, behind the `parquet` cargo feature (on
+  by default, and included in release archives and in pipe-gui). The
+  reader is `parquet <path> [$column ...]`. It must be the first stage,
+  and it opens the file itself. Each row is one compact JSON object, so
+  `$field` paths work in SPEC, PICK, SORT, LOOKUP, and the rest. An
+  optional list of `$column` names selects columns; a selected column
+  that is missing is null. Rows stream one batch at a time. A missing or
+  unreadable file fails the same way a missing path fails `<`. The
+  writer is `parquet write <path> [SNAPPY|ZSTD|GZIP|LZ4|UNCOMPRESSED]`.
+  SNAPPY is the default. It must not be first, and it copies records
+  through when its output is connected, like `>`. The schema is inferred
+  from the first non-null value of each field; a field that stays null
+  is optional UTF-8. Extra keys are ignored. Integer and float in one
+  field become float before the first row group is written; integers in
+  a float column are written as floats. After a flush, a float in an
+  integer column fails and suggests writing the first values as
+  decimals. Other type mismatches fail and name the field, the record,
+  and the types. Official
+  `parquet` crate 59.3.x (arrow feature, snappy/gzip/lz4/zstd; not 60.x).
+  User page: [docs/json-and-fields.md](docs/json-and-fields.md).
 
 ## [0.4.1] - 2026-12-01
 
