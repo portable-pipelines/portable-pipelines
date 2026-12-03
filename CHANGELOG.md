@@ -5,6 +5,8 @@ workspace version in `Cargo.toml`.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-03
+
 - **PARQUET** reader and writer, behind the `parquet` cargo feature (on
   by default, and included in release archives and in pipe-gui). The
   reader is `parquet <path> [$column ...]`. It must be the first stage,
@@ -27,6 +29,12 @@ workspace version in `Cargo.toml`.
   and the types. Official
   `parquet` crate 59.3.x (arrow feature, snappy/gzip/lz4/zstd; not 60.x).
   User page: [docs/json-and-fields.md](docs/json-and-fields.md).
+- Records keep the JSON object they already parsed, so `$field` lookup
+  in SPEC, PICK, SORT, LOOKUP, and the rest parses at most once. Stages
+  that rewrite bytes start with no cache; pass-through keeps it. When
+  TRACE is off, read and write no longer build preview strings. A
+  500,000-row Parquet pipeline on Linux went from 2.18 s to 0.45 s
+  (about 4.9×).
 
 ## [0.4.1] - 2026-12-01
 
@@ -850,6 +858,7 @@ What ships:
 This release does not publish crates to crates.io. The workspace crates set
 `publish = false` (the `pipe-cli` crate name is already taken there).
 
+[0.5.0]: https://github.com/portable-pipelines/portable-pipelines/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/portable-pipelines/portable-pipelines/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/portable-pipelines/portable-pipelines/compare/v0.3.4...v0.4.0
 [0.3.4]: https://github.com/portable-pipelines/portable-pipelines/compare/v0.3.3...v0.3.4
