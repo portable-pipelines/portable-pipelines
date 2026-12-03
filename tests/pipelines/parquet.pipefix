@@ -31,3 +31,7 @@ parquet write /tmp/portable-pipelines-parquet-write-first.parquet | hole
 %% parquet-write-not-object
 literal hello | parquet write /tmp/portable-pipelines-parquet-write-plain.parquet | hole
 => error: not a JSON object
+
+%% parquet-spark-folder
+parquet tests/fixtures/orders-spark | spec $customer 1 | sort | console
+=> Ann / Ben / Cam

@@ -1,15 +1,19 @@
 //! PARQUET — portable stage. Reads or writes a Parquet file as JSON object records.
 //!
 //! Reader: `parquet <path> [$col ...]`. Must be first. The stage opens the
-//! file itself, because `<` is line-oriented. Each row is one compact JSON
-//! object. An optional `$column` list selects columns; a selected column that
-//! is missing becomes null. Rows are streamed one batch at a time.
+//! path itself, because `<` is line-oriented. A file is one Parquet file. A
+//! folder is every `*.parquet` part file under it, recursively, in sorted
+//! path order (Spark output folders, including `_SUCCESS` and `.crc`). Each
+//! row is one compact JSON object. An optional `$column` list selects
+//! columns; a selected column that is missing becomes null. Rows are
+//! streamed one batch at a time.
 //!
 //! Writer: `parquet write <path> [SNAPPY|ZSTD|GZIP|LZ4|UNCOMPRESSED]`. Must
 //! not be first. SNAPPY is the default. Copies records through when the
 //! primary output is connected.
 
-use std::fs::File;
+use std::fs::{self, File};
+use std::path::{Path, PathBuf};
 
 use arrow_array::cast::AsArray;
 use arrow_array::types::{
@@ -28,7 +32,9 @@ use pipe_core::{Record, StageCtx, StreamId};
 use serde_json::{Map, Number, Value};
 
 use crate::civil::{civil_from_days, from_unix_seconds};
-use crate::json_row::{parse_field_path, parse_json_field_ref, write_json_object, FieldSeg};
+use crate::json_row::{
+    csv_detect_number, parse_field_path, parse_json_field_ref, write_json_object, FieldSeg,
+};
 
 const NAN_NOTE: &str = "PARQUET: a NaN or infinite floating-point value was written as null";
 
@@ -116,29 +122,176 @@ fn run_parquet(ctx: &mut StageCtx, spec: ParquetSpec) {
         return;
     }
 
-    let file = match File::open(&spec.path) {
-        Ok(f) => f,
+    let meta = match fs::metadata(&spec.path) {
+        Ok(m) => m,
         Err(e) => {
             ctx.fail(format!("file read {}: {e}", spec.path));
             return;
+        }
+    };
+    ctx.select_output(StreamId::PRIMARY);
+    if meta.is_dir() {
+        let parts = match collect_part_files(Path::new(&spec.path)) {
+            Ok(p) => p,
+            Err(e) => {
+                ctx.fail(e);
+                return;
+            }
+        };
+        if parts.is_empty() {
+            ctx.fail(format!("file read {}: no Parquet files", spec.path));
+            return;
+        }
+        for part in parts {
+            if !ctx.output_connected(StreamId::PRIMARY) {
+                return;
+            }
+            if !read_parquet_file(ctx, &part.path, &spec.columns, &part.partitions) {
+                return;
+            }
+        }
+    } else if !read_parquet_file(ctx, Path::new(&spec.path), &spec.columns, &[]) {
+        return;
+    }
+}
+
+struct PartFile {
+    path: PathBuf,
+    partitions: Vec<(String, Value)>,
+}
+
+fn skip_entry_name(name: &str) -> bool {
+    name.starts_with('_') || name.starts_with('.') || name.ends_with(".crc")
+}
+
+fn is_parquet_name(name: &str) -> bool {
+    name.to_ascii_lowercase().ends_with(".parquet")
+}
+
+fn collect_part_files(root: &Path) -> Result<Vec<PartFile>, String> {
+    let mut out = Vec::new();
+    walk_parts(root, &mut Vec::new(), &mut out)?;
+    out.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(out)
+}
+
+fn walk_parts(
+    dir: &Path,
+    stack: &mut Vec<(String, Value)>,
+    out: &mut Vec<PartFile>,
+) -> Result<(), String> {
+    let entries = fs::read_dir(dir).map_err(|e| format!("file read {}: {e}", dir.display()))?;
+    for ent in entries {
+        let ent = ent.map_err(|e| format!("file read {}: {e}", dir.display()))?;
+        let name = ent.file_name();
+        let name = name.to_string_lossy();
+        if skip_entry_name(&name) {
+            continue;
+        }
+        let path = ent.path();
+        let ft = ent
+            .file_type()
+            .map_err(|e| format!("file read {}: {e}", path.display()))?;
+        if ft.is_dir() {
+            let pushed = hive_partition(&name);
+            if let Some(p) = pushed.clone() {
+                stack.push(p);
+            }
+            walk_parts(&path, stack, out)?;
+            if pushed.is_some() {
+                stack.pop();
+            }
+        } else if ft.is_file() && is_parquet_name(&name) {
+            out.push(PartFile {
+                path,
+                partitions: stack.clone(),
+            });
+        }
+    }
+    Ok(())
+}
+
+fn hive_partition(name: &str) -> Option<(String, Value)> {
+    let eq = name.find('=')?;
+    if eq == 0 {
+        return None;
+    }
+    let key = percent_decode(&name[..eq]);
+    if key.is_empty() {
+        return None;
+    }
+    let raw = percent_decode(&name[eq + 1..]);
+    if raw == "__HIVE_DEFAULT_PARTITION__" {
+        return Some((key, Value::Null));
+    }
+    Some((key, partition_json(&raw)))
+}
+
+fn partition_json(s: &str) -> Value {
+    match csv_detect_number(s) {
+        Some(n) if n.as_i64().is_some() || n.as_u64().is_some() => Value::Number(n),
+        _ => Value::String(s.to_string()),
+    }
+}
+
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(hi), Some(lo)) = (from_hex(bytes[i + 1]), from_hex(bytes[i + 2])) {
+                out.push((hi << 4) | lo);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn from_hex(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+/// Returns false when the stage should stop (fail or downstream closed).
+fn read_parquet_file(
+    ctx: &mut StageCtx,
+    path: &Path,
+    columns: &[String],
+    partitions: &[(String, Value)],
+) -> bool {
+    let path_s = path.display().to_string();
+    let file = match File::open(path) {
+        Ok(f) => f,
+        Err(e) => {
+            ctx.fail(format!("file read {path_s}: {e}"));
+            return false;
         }
     };
 
     let builder = match ParquetRecordBatchReaderBuilder::try_new(file) {
         Ok(b) => b,
         Err(e) => {
-            ctx.fail(file_read_err(&spec.path, &e));
-            return;
+            ctx.fail(file_read_err(&path_s, &e));
+            return false;
         }
     };
 
     let arrow_schema = builder.schema().clone();
     let parquet_schema = builder.parquet_schema();
-    let projection = if spec.columns.is_empty() {
+    let projection = if columns.is_empty() {
         ProjectionMask::all()
     } else {
         let mut root_idx = Vec::new();
-        for name in &spec.columns {
+        for name in columns {
             if let Some((i, _)) = arrow_schema.fields().find(name) {
                 root_idx.push(i);
             }
@@ -153,43 +306,43 @@ fn run_parquet(ctx: &mut StageCtx, spec: ParquetSpec) {
     let reader = match builder.with_projection(projection).build() {
         Ok(r) => r,
         Err(e) => {
-            ctx.fail(file_read_err(&spec.path, &e));
-            return;
+            ctx.fail(file_read_err(&path_s, &e));
+            return false;
         }
     };
 
-    ctx.select_output(StreamId::PRIMARY);
     for batch in reader {
         let batch = match batch {
             Ok(b) => b,
             Err(e) => {
-                ctx.fail(file_read_err(&spec.path, &e));
-                return;
+                ctx.fail(file_read_err(&path_s, &e));
+                return false;
             }
         };
         for row in 0..batch.num_rows() {
             if !ctx.output_connected(StreamId::PRIMARY) {
-                return;
+                return false;
             }
-            let value = match row_to_json(&batch, row, &spec.columns, ctx) {
+            let value = match row_to_json(&batch, row, columns, partitions, ctx) {
                 Ok(v) => v,
                 Err(e) => {
                     ctx.fail(format!("PARQUET: {e}"));
-                    return;
+                    return false;
                 }
             };
             let text = match write_json_object(&value) {
                 Ok(s) => s,
                 Err(e) => {
                     ctx.fail(format!("PARQUET: {e}"));
-                    return;
+                    return false;
                 }
             };
             if ctx.write(Record::from(text)).is_err() {
-                return;
+                return false;
             }
         }
     }
+    true
 }
 
 fn file_read_err(path: &str, err: &impl std::fmt::Display) -> String {
@@ -200,6 +353,7 @@ fn row_to_json(
     batch: &RecordBatch,
     row: usize,
     selected: &[String],
+    partitions: &[(String, Value)],
     ctx: &mut StageCtx,
 ) -> Result<Value, String> {
     let mut map = Map::new();
@@ -207,11 +361,19 @@ fn row_to_json(
         for (field, col) in batch.schema().fields().iter().zip(batch.columns()) {
             map.insert(field.name().clone(), json_value(col.as_ref(), row, ctx)?);
         }
+        for (name, value) in partitions {
+            if !map.contains_key(name) {
+                map.insert(name.clone(), value.clone());
+            }
+        }
     } else {
         for name in selected {
-            let v = match batch.column_by_name(name) {
-                Some(col) => json_value(col.as_ref(), row, ctx)?,
-                None => Value::Null,
+            let v = if let Some(col) = batch.column_by_name(name) {
+                json_value(col.as_ref(), row, ctx)?
+            } else if let Some((_, value)) = partitions.iter().find(|(k, _)| k == name) {
+                value.clone()
+            } else {
+                Value::Null
             };
             map.insert(name.clone(), v);
         }
@@ -597,6 +759,45 @@ mod tests {
             ParquetOp::Write(w) => assert_eq!(w.path, "out.parquet"),
             ParquetOp::Read(_) => panic!("WRITE should not parse as a reader"),
         }
+    }
+
+    #[test]
+    fn skip_spark_housekeeping_names() {
+        assert!(skip_entry_name("_SUCCESS"));
+        assert!(skip_entry_name("._SUCCESS.crc"));
+        assert!(skip_entry_name("_temporary"));
+        assert!(skip_entry_name("_delta_log"));
+        assert!(skip_entry_name(".hidden"));
+        assert!(skip_entry_name("part-00000.parquet.crc"));
+        assert!(!skip_entry_name("part-00000.snappy.parquet"));
+        assert!(is_parquet_name("part-00000.snappy.parquet"));
+        assert!(is_parquet_name("rows.PARQUET"));
+        assert!(!is_parquet_name("_SUCCESS"));
+    }
+
+    #[test]
+    fn hive_partition_integer_string_and_null() {
+        assert_eq!(
+            hive_partition("region=East"),
+            Some(("region".into(), Value::String("East".into())))
+        );
+        assert_eq!(
+            hive_partition("year=2024"),
+            Some(("year".into(), Value::from(2024)))
+        );
+        assert_eq!(
+            hive_partition("qty=__HIVE_DEFAULT_PARTITION__"),
+            Some(("qty".into(), Value::Null))
+        );
+        assert_eq!(
+            hive_partition("label=007"),
+            Some(("label".into(), Value::String("007".into())))
+        );
+        assert_eq!(
+            hive_partition("city=New%20York"),
+            Some(("city".into(), Value::String("New York".into())))
+        );
+        assert!(hive_partition("plain").is_none());
     }
 
     #[test]

@@ -663,3 +663,183 @@ fn write_rejects_non_object() {
     let _ = std::fs::remove_file(&path);
     assert!(err.contains("not a JSON object"), "{err}");
 }
+
+fn spark_orders_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/orders-spark")
+}
+
+fn json_rows(lines: &[String]) -> Vec<Value> {
+    lines
+        .iter()
+        .map(|s| serde_json::from_str(s).unwrap())
+        .collect()
+}
+
+fn by_customer(rows: &mut [Value]) {
+    rows.sort_by(|a, b| a["customer"].as_str().cmp(&b["customer"].as_str()));
+}
+
+fn temp_dir(label: &str) -> PathBuf {
+    let p = std::env::temp_dir().join(format!(
+        "portable-pipelines-parquet-dir-{label}-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&p);
+    std::fs::create_dir_all(&p).unwrap();
+    p
+}
+
+fn one_customer_batch(customer: &str) -> RecordBatch {
+    RecordBatch::try_from_iter([(
+        "customer",
+        Arc::new(StringArray::from(vec![customer])) as ArrayRef,
+    )])
+    .unwrap()
+}
+
+// Spark 4.3.0 wrote tests/fixtures/orders-spark from examples/orders.csv
+// (scripts/gen-orders-spark.py: partitionBy region, one row per part file).
+#[test]
+fn spark_folder_matches_orders_csv_and_fills_region() {
+    let dir = spark_orders_dir();
+    assert!(
+        dir.is_dir(),
+        "tests/fixtures/orders-spark should be checked in"
+    );
+    assert!(dir.join("_SUCCESS").is_file());
+    let csv = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/orders.csv");
+    let mut from_folder = json_rows(&run_spec_collect(&format!("parquet {}", dir.display())));
+    let mut from_csv = json_rows(&run_spec_collect(&format!("< {} | csv", csv.display())));
+    by_customer(&mut from_folder);
+    by_customer(&mut from_csv);
+    assert_eq!(from_folder.len(), 3);
+    assert_eq!(from_folder, from_csv);
+    assert_eq!(from_folder[0]["customer"], "Ann");
+    assert_eq!(from_folder[0]["region"], "East");
+    assert_eq!(from_folder[1]["customer"], "Ben");
+    assert_eq!(from_folder[1]["region"], "West");
+    assert_eq!(from_folder[2]["customer"], "Cam");
+    assert_eq!(from_folder[2]["region"], "East");
+}
+
+#[test]
+fn spark_folder_column_select_includes_partition() {
+    let dir = spark_orders_dir();
+    let out = run_spec_collect(&format!("parquet {} $customer $region", dir.display()));
+    let mut rows = json_rows(&out);
+    by_customer(&mut rows);
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0]["customer"], "Ann");
+    assert_eq!(rows[0]["region"], "East");
+    assert!(rows[0].get("qty").is_none());
+    assert_eq!(rows[1]["region"], "West");
+}
+
+#[test]
+fn folder_skips_housekeeping_files() {
+    let dir = temp_dir("housekeeping");
+    write_batch(&dir.join("keep.parquet"), one_customer_batch("Ann"), None);
+    std::fs::write(dir.join("_SUCCESS"), b"").unwrap();
+    std::fs::write(dir.join("keep.parquet.crc"), b"not parquet").unwrap();
+    let hidden = dir.join("_temporary");
+    std::fs::create_dir(&hidden).unwrap();
+    write_batch(
+        &hidden.join("skip.parquet"),
+        one_customer_batch("Zed"),
+        None,
+    );
+    let dot = dir.join(".hidden.parquet");
+    write_batch(&dot, one_customer_batch("Dot"), None);
+    let out = run_spec_collect(&format!("parquet {}", dir.display()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let rows = json_rows(&out);
+    assert_eq!(rows.len(), 1, "{out:?}");
+    assert_eq!(rows[0]["customer"], "Ann");
+}
+
+#[test]
+fn empty_folder_fails_clearly() {
+    let dir = temp_dir("empty");
+    std::fs::write(dir.join("_SUCCESS"), b"").unwrap();
+    let err = err_of(&format!("parquet {} | hole", dir.display()));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(err.contains("no Parquet files"), "{err}");
+}
+
+#[test]
+fn folder_mixed_schemas_keep_each_files_fields() {
+    let dir = temp_dir("mixed");
+    write_batch(
+        &dir.join("a.parquet"),
+        RecordBatch::try_from_iter([
+            (
+                "customer",
+                Arc::new(StringArray::from(vec!["Ann"])) as ArrayRef,
+            ),
+            ("qty", Arc::new(Int64Array::from(vec![3])) as ArrayRef),
+        ])
+        .unwrap(),
+        None,
+    );
+    write_batch(
+        &dir.join("b.parquet"),
+        RecordBatch::try_from_iter([
+            (
+                "customer",
+                Arc::new(StringArray::from(vec!["Ben"])) as ArrayRef,
+            ),
+            ("amount", Arc::new(Int64Array::from(vec![80])) as ArrayRef),
+        ])
+        .unwrap(),
+        None,
+    );
+    let out = run_spec_collect(&format!("parquet {}", dir.display()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let rows = json_rows(&out);
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["customer"], "Ann");
+    assert_eq!(rows[0]["qty"], 3);
+    assert!(rows[0].get("amount").is_none());
+    assert_eq!(rows[1]["customer"], "Ben");
+    assert_eq!(rows[1]["amount"], 80);
+    assert!(rows[1].get("qty").is_none());
+}
+
+#[test]
+fn folder_file_column_wins_over_partition_path() {
+    let dir = temp_dir("file-wins");
+    let part = dir.join("region=West");
+    std::fs::create_dir(&part).unwrap();
+    write_batch(
+        &part.join("rows.parquet"),
+        RecordBatch::try_from_iter([
+            (
+                "customer",
+                Arc::new(StringArray::from(vec!["Ann"])) as ArrayRef,
+            ),
+            (
+                "region",
+                Arc::new(StringArray::from(vec!["East"])) as ArrayRef,
+            ),
+        ])
+        .unwrap(),
+        None,
+    );
+    let out = run_spec_collect(&format!("parquet {}", dir.display()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let rows = json_rows(&out);
+    assert_eq!(rows[0]["region"], "East");
+}
+
+#[test]
+fn folder_hive_default_partition_is_null() {
+    let dir = temp_dir("hive-default");
+    let part = dir.join("region=__HIVE_DEFAULT_PARTITION__");
+    std::fs::create_dir(&part).unwrap();
+    write_batch(&part.join("rows.parquet"), one_customer_batch("Ann"), None);
+    let out = run_spec_collect(&format!("parquet {}", dir.display()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let rows = json_rows(&out);
+    assert_eq!(rows[0]["customer"], "Ann");
+    assert_eq!(rows[0]["region"], Value::Null);
+}

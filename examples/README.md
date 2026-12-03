@@ -101,7 +101,7 @@ The JUXTAPOSE example shows how to add the owning USER to each MDISK line. STRFI
 - `reverse_records.txt`: INSTORE REVERSE plus OUTSTORE (one copy-and-paste `pipe` command)
 - `json_rows.txt`: JSON and CSV (`$qty` field refs, array index, SPLIT, ARRAY, OBJECTS)
 - `orders.csv`: sample rows for the CSV example (`customer`, `amount`, `region`, `qty`)
-- `orders.parquet`: the same three sales rows as a Parquet file, for the `PARQUET` reader example. `parquet write` can rebuild a file like this from `orders.csv`.
+- `orders.parquet`: the same three sales rows as a Parquet file, for the `PARQUET` reader example. `parquet write` can rebuild a file like this from `orders.csv`. Spark writes a folder instead of one file; `tests/fixtures/orders-spark` is that CSV after `partitionBy("region")`, and `parquet` reads the folder directly.
 - `cities.csv`: city, latitude, and longitude for the `HTTP` example
 - `tickets.jsonl`: two help-desk tickets for the `HTTP` POST example
 - `page.html`: a tiny HTML snippet for `UNTAG` and `HTMLDECODE`

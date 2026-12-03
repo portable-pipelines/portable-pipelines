@@ -8,7 +8,9 @@ workspace version in `Cargo.toml`.
 - **PARQUET** reader and writer, behind the `parquet` cargo feature (on
   by default, and included in release archives and in pipe-gui). The
   reader is `parquet <path> [$column ...]`. It must be the first stage,
-  and it opens the file itself. Each row is one compact JSON object, so
+  and it opens the path itself: one file, or a folder of Spark-style
+  part files (Hive partitions, skip `_SUCCESS` / `*.crc` / `_` / `.`
+  names). Each row is one compact JSON object, so
   `$field` paths work in SPEC, PICK, SORT, LOOKUP, and the rest. An
   optional list of `$column` names selects columns; a selected column
   that is missing is null. Rows stream one batch at a time. A missing or

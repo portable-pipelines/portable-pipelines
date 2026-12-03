@@ -1278,14 +1278,15 @@ PIPE: CSV: record is not a JSON object
 ```text
 parquet examples\orders.parquet
 parquet examples\orders.parquet $customer $qty
+parquet tests\fixtures\orders-spark
 parquet write orders-out.parquet
 parquet write orders-out.parquet ZSTD
 ```
 
-`PARQUET` reads a Parquet file and writes one JSON object record per row. It
-opens the file itself, so it must be the first stage. After that, the same
-`$field` paths you use after `csv` work here: `$customer`, `$amount`, and
-`$books.0.title`.
+`PARQUET` reads a Parquet file, or a folder of part files, and writes one
+JSON object record per row. It opens the path itself, so it must be the
+first stage. After that, the same `$field` paths you use after `csv` work
+here: `$customer`, `$amount`, and `$books.0.title`.
 
 `examples\orders.parquet` holds the same three sales rows as
 `examples\orders.csv` (`customer`, `amount`, `region`, `qty`). Run this to
@@ -1337,6 +1338,28 @@ string keys become JSON arrays and objects. Null stays null.
 
 A missing or unreadable file fails the stage the same way a missing path
 fails `<`.
+
+Spark writes a folder, not one file. `parquet` reads that folder directly:
+every `*.parquet` part file, recursively, in sorted path order, as one
+stream of records. It skips Spark housekeeping (`_SUCCESS`, `*.crc`, and
+any file or folder whose name starts with `_` or `.`). Hive-style folders
+such as `region=East` add `$region` to each record. Integers stay
+integers; other partition values stay strings; `__HIVE_DEFAULT_PARTITION__`
+is null. If the same column is in the file and in the folder name, the
+file's value wins. Column selection applies to partition columns too. Part
+files may have different schemas; each record carries the fields of its
+own file. An empty folder, or a folder with no part files, fails the
+stage.
+
+```text
+pipe "parquet tests\fixtures\orders-spark $customer $region | sort | console"
+```
+
+```text
+{"customer":"Ann","region":"East"}
+{"customer":"Ben","region":"West"}
+{"customer":"Cam","region":"East"}
+```
 
 ### PARQUET WRITE
 
@@ -1399,9 +1422,9 @@ PIPE: PARQUET WRITE: record is not a JSON object
 ```
 
 The GUI lists PARQUET under Device drivers. Drop it at the start of a
-graph to read a file, or after another stage and add `write` plus a path
-to write one. It has one input and one output; the output connection is
-optional on WRITE.
+graph to read a file or a folder, or after another stage and add `write`
+plus a path to write a file. It has one input and one output; the output
+connection is optional on WRITE.
 
 ---
 
