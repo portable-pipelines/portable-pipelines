@@ -16,9 +16,9 @@ use serde_json::{Map, Value};
 use crate::json_row::{
     delete_json_path, display_json_value, eval_json_expr, keep_json_fields, lookup_json_path,
     merge_json_objects, object_record_from_element, parse_field_path, parse_json_field_ref,
-    parse_json_object, set_json_path, take_complete_json, write_json_object, FieldSeg,
+    parse_json_object, record_from_json_object, set_json_path, take_complete_json, FieldSeg,
 };
-use crate::json_scan::{emit_object_bytes, JsonObjectScan, ObjectTake};
+use crate::json_scan::{JsonObjectScan, ObjectTake};
 
 pub fn json(args: Vec<String>) -> Box<dyn FnOnce(&mut StageCtx)> {
     Box::new(move |ctx| {
@@ -237,7 +237,7 @@ fn run_json(ctx: &mut StageCtx, spec: JsonOp) {
 fn run_per_record(ctx: &mut StageCtx, spec: &JsonOp) {
     while let Ok(Some(rec)) = ctx.read() {
         let out = match apply_op(spec, rec.as_bytes()) {
-            Ok(bytes) => Record::from(bytes),
+            Ok(out) => out,
             Err(e) => {
                 ctx.fail(format!("JSON: {e}"));
                 return;
@@ -249,12 +249,12 @@ fn run_per_record(ctx: &mut StageCtx, spec: &JsonOp) {
     }
 }
 
-fn apply_op(spec: &JsonOp, bytes: &[u8]) -> Result<Vec<u8>, String> {
+fn apply_op(spec: &JsonOp, bytes: &[u8]) -> Result<Record, String> {
     match spec {
         JsonOp::Get { path, written } => {
             let obj = parse_json_object(bytes)?;
             match lookup_json_path(&obj, path)? {
-                Some(v) => Ok(display_json_value(v)),
+                Some(v) => Ok(Record::from(display_json_value(v))),
                 None => Err(format!("field {written} is missing")),
             }
         }
@@ -282,18 +282,18 @@ fn apply_op(spec: &JsonOp, bytes: &[u8]) -> Result<Vec<u8>, String> {
 fn rewrite(
     bytes: &[u8],
     f: impl FnOnce(&mut Value) -> Result<(), String>,
-) -> Result<Vec<u8>, String> {
+) -> Result<Record, String> {
     let mut obj = parse_json_object(bytes)?;
     f(&mut obj)?;
-    Ok(write_json_object(&obj)?.into_bytes())
+    record_from_json_object(obj)
 }
 
 fn run_split(ctx: &mut StageCtx, path: &[FieldSeg], keep: bool, written: &str) {
     while let Ok(Some(rec)) = ctx.read() {
         match split_record(rec.as_bytes(), path, keep, written) {
             Ok(outs) => {
-                for bytes in outs {
-                    if ctx.write(Record::from(bytes)).is_err() {
+                for rec in outs {
+                    if ctx.write(rec).is_err() {
                         return;
                     }
                 }
@@ -311,7 +311,7 @@ fn split_record(
     path: &[FieldSeg],
     keep: bool,
     written: &str,
-) -> Result<Vec<Vec<u8>>, String> {
+) -> Result<Vec<Record>, String> {
     let parent = parse_json_object(bytes)?;
     let arr = match lookup_json_path(&parent, path)? {
         None => return Err(format!("field {written} is missing")),
@@ -330,7 +330,7 @@ fn split_record(
         } else {
             wrapped
         };
-        out.push(write_json_object(&rec)?.into_bytes());
+        out.push(record_from_json_object(rec)?);
     }
     Ok(out)
 }
@@ -348,9 +348,9 @@ fn run_collect(ctx: &mut StageCtx, name: String) {
     }
     let mut map = Map::new();
     map.insert(name, Value::Array(items));
-    match write_json_object(&Value::Object(map)) {
-        Ok(text) => {
-            let _ = ctx.write(Record::from(text));
+    match record_from_json_object(Value::Object(map)) {
+        Ok(rec) => {
+            let _ = ctx.write(rec);
         }
         Err(e) => ctx.fail(format!("JSON: {e}")),
     }
@@ -465,9 +465,9 @@ fn run_objects(ctx: &mut StageCtx) {
 }
 
 fn emit_parsed_object(ctx: &mut StageCtx, value: Value) -> bool {
-    match emit_object_bytes(&value) {
-        Ok(bytes) => {
-            if ctx.write(Record::from(bytes)).is_err() {
+    match record_from_json_object(value) {
+        Ok(rec) => {
+            if ctx.write(rec).is_err() {
                 return false;
             }
             // TAKE shorts its input after it has consumed the record. Yield
@@ -502,8 +502,7 @@ fn emit_array_elements(ctx: &mut StageCtx, value: Value) -> Result<bool, String>
     };
     for elem in items {
         let rec = object_record_from_element(elem);
-        let text = write_json_object(&rec)?;
-        if ctx.write(Record::from(text)).is_err() {
+        if ctx.write(record_from_json_object(rec)?).is_err() {
             return Ok(false);
         }
     }

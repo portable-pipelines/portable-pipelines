@@ -7,8 +7,6 @@
 
 use serde_json::Value;
 
-use crate::json_row::write_json_object;
-
 /// Result of asking the scanner for the next complete object.
 #[derive(Debug)]
 pub enum ObjectTake {
@@ -203,11 +201,6 @@ impl JsonObjectScan {
     }
 }
 
-/// Compact JSON bytes for an object record.
-pub fn emit_object_bytes(value: &Value) -> Result<Vec<u8>, String> {
-    Ok(write_json_object(value)?.into_bytes())
-}
-
 fn is_json_ws(b: u8) -> bool {
     matches!(b, b' ' | b'\t' | b'\n' | b'\r')
 }
@@ -248,6 +241,7 @@ fn looks_like_mongo_shell(bytes: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::json_row::write_json_object;
 
     fn take_all(chunks: &[&[u8]]) -> Result<Vec<Value>, String> {
         let mut scan = JsonObjectScan::new();
@@ -400,7 +394,7 @@ mod tests {
     #[test]
     fn emit_is_compact() {
         let v = serde_json::json!({"title":"A","n":1});
-        let bytes = emit_object_bytes(&v).unwrap();
+        let bytes = write_json_object(&v).unwrap().into_bytes();
         assert_eq!(bytes, br#"{"title":"A","n":1}"#);
     }
 }

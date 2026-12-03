@@ -8,9 +8,12 @@
 //! X'20' (book cites EBCDIC X'40'); default field/tab separator is HT X'09'
 //! (book cites EBCDIC X'05').
 
+use pipe_core::Record;
+
 use crate::common::matches_abbrev;
 use crate::json_row::{
-    extract_json_field_bytes, lookup_json_field, parse_json_field_ref, FieldSeg,
+    extract_json_field_bytes, lookup_json_field, lookup_json_field_bytes, parse_json_field_ref,
+    FieldSeg,
 };
 pub use crate::xrange::parse_xorc;
 
@@ -383,6 +386,30 @@ pub fn extract_input_range_checked(record: &[u8], range: &InputRange) -> Result<
     Ok(cur)
 }
 
+/// Like [`extract_input_range_checked`], using a cached JSON object when present.
+pub fn extract_input_range_on(record: &mut Record, range: &InputRange) -> Result<Vec<u8>, String> {
+    if range.parts.is_empty() {
+        return Ok(record.as_bytes().to_vec());
+    }
+    let mut cur: Option<Vec<u8>> = None;
+    for (i, part) in range.parts.iter().enumerate() {
+        if i == 0 {
+            if let Units::JsonField { path } = &part.units {
+                cur = Some(match lookup_json_field(record, path)? {
+                    Some(v) => crate::json_row::display_json_value(&v),
+                    None => Vec::new(),
+                });
+                continue;
+            }
+            cur = Some(extract_part_checked(record.as_bytes(), part)?);
+        } else {
+            let bytes = cur.as_deref().unwrap_or(&[]);
+            cur = Some(extract_part_checked(bytes, part)?);
+        }
+    }
+    Ok(cur.unwrap_or_default())
+}
+
 impl InputRange {
     /// Sole `$name` / `$a.b` / `$items.0` part, when the range is only that field.
     pub fn sole_json_field(&self) -> Option<&[FieldSeg]> {
@@ -468,7 +495,7 @@ fn locate_part(record: &[u8], part: &RangePart) -> LocatedSpan {
         Units::Columns => locate_columns(record.len(), part.range),
         Units::Words { sep } => locate_units(record, *sep, false, part.range),
         Units::Fields { sep } => locate_units(record, *sep, true, part.range),
-        Units::JsonField { path } => match lookup_json_field(record, path) {
+        Units::JsonField { path } => match lookup_json_field_bytes(record, path) {
             Ok(Some(_)) => LocatedSpan {
                 start: 0,
                 end: 0,
@@ -661,7 +688,7 @@ fn extract_part_checked(record: &[u8], part: &RangePart) -> Result<Vec<u8>, Stri
         Units::Columns => Ok(slice_items(record, part.range, 1).unwrap_or_default()),
         Units::Words { sep } => Ok(extract_units(record, *sep, false, part.range)),
         Units::Fields { sep } => Ok(extract_units(record, *sep, true, part.range)),
-        Units::JsonField { path } => match lookup_json_field(record, path) {
+        Units::JsonField { path } => match lookup_json_field_bytes(record, path) {
             Ok(Some(v)) => Ok(crate::json_row::display_json_value(&v)),
             Ok(None) => Ok(Vec::new()),
             Err(e) => Err(e),

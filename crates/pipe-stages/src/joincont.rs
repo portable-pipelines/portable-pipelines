@@ -8,7 +8,7 @@ use pipe_core::{Record, StageCtx, StreamId};
 
 use crate::common::{decode_dstring, is_anycase_min4, matches_abbrev};
 use crate::input_range::{extract_input_range, parse_input_range, InputRange};
-use crate::missing_field::note_missing_json_field;
+use crate::missing_field::note_missing_json_field_bytes;
 
 pub fn joincont(args: Vec<String>) -> Box<dyn FnOnce(&mut StageCtx)> {
     Box::new(move |ctx| {
@@ -308,7 +308,7 @@ fn range_hit(ctx: &mut StageCtx, bytes: &[u8], spec: &JoincontSpec) -> bool {
     let Some(range) = spec.range.as_ref() else {
         return false;
     };
-    note_missing_json_field(ctx, "JOINCONT", bytes, range);
+    note_missing_json_field_bytes(ctx, "JOINCONT", bytes, range);
     let contents = extract_input_range(bytes, range);
     if spec.anyof {
         // A single character of the range is compared against the set (p.402).

@@ -16,7 +16,7 @@ use pipe_core::{PipelineBuilder, Record, StageCtx, StreamId, TraceConfig};
 use crate::input_range::{
     extract_input_range, looks_like_input_range_start, parse_input_range, InputRange,
 };
-use crate::missing_field::note_missing_json_field;
+use crate::missing_field::note_missing_json_field_bytes;
 use crate::registry::StageRegistry;
 
 pub fn zone(args: Vec<String>) -> Box<dyn FnOnce(&mut StageCtx)> {
@@ -48,7 +48,7 @@ pub fn zone(args: Vec<String>) -> Box<dyn FnOnce(&mut StageCtx)> {
 
         let mut zones = Vec::with_capacity(originals.len());
         for r in &originals {
-            note_missing_json_field(ctx, "ZONE", r.as_bytes(), &spec.range);
+            note_missing_json_field_bytes(ctx, "ZONE", r.as_bytes(), &spec.range);
             zones.push(Record::from(transform_zone(r.as_bytes(), &spec)));
         }
 

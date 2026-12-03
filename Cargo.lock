@@ -2621,6 +2621,7 @@ name = "pipe-core"
 version = "0.4.1"
 dependencies = [
  "corosensei",
+ "serde_json",
  "thiserror 2.0.21",
 ]
 

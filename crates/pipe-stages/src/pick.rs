@@ -11,12 +11,12 @@
 
 use std::cmp::Ordering;
 
-use pipe_core::{StageCtx, StreamId};
+use pipe_core::{Record, StageCtx, StreamId};
 
 use crate::common::{decode_dstring, is_anycase};
 use crate::input_range::{
-    extract_input_range, extract_input_range_checked, looks_like_input_range_start,
-    parse_input_range, parse_xorc, InputRange,
+    extract_input_range, extract_input_range_on, looks_like_input_range_start, parse_input_range,
+    parse_xorc, InputRange,
 };
 use crate::json_row::{display_json_value, format_path, lookup_json_field};
 use crate::missing_field::note_missing_json_field;
@@ -44,11 +44,11 @@ pub fn pick(args: Vec<String>) -> Box<dyn FnOnce(&mut StageCtx)> {
 
         ctx.select_input(StreamId::PRIMARY);
         while outputs_live(ctx) {
-            let rec = match ctx.read() {
+            let mut rec = match ctx.read() {
                 Ok(Some(r)) => r,
                 Ok(None) | Err(_) => return,
             };
-            let selected = match evaluate(ctx, rec.as_bytes(), &spec) {
+            let selected = match evaluate(ctx, &mut rec, &spec) {
                 Ok(v) => v,
                 Err(e) => {
                     ctx.fail(format!("PICK: {e}"));
@@ -244,7 +244,7 @@ enum PickVal {
     Number(serde_json::Number),
 }
 
-fn evaluate(ctx: &mut StageCtx, record: &[u8], spec: &PickSpec) -> Result<bool, String> {
+fn evaluate(ctx: &mut StageCtx, record: &mut Record, spec: &PickSpec) -> Result<bool, String> {
     let left = resolve(ctx, record, &spec.left)?;
     let right = resolve(ctx, record, &spec.right)?;
     if matches!(left, PickVal::Missing) || matches!(right, PickVal::Missing) {
@@ -252,9 +252,7 @@ fn evaluate(ctx: &mut StageCtx, record: &[u8], spec: &PickSpec) -> Result<bool, 
         return Ok(false);
     }
     if spec.op.is_numeric() {
-        let ln = pick_fp(&left, "left", &spec.left, &spec.op_text)?;
-        let rn = pick_fp(&right, "right", &spec.right, &spec.op_text)?;
-        Ok(num_holds(spec.op, &ln, &rn))
+        numeric_holds(spec.op, &left, &right, spec)
     } else {
         Ok(str_holds(
             spec.op,
@@ -266,7 +264,7 @@ fn evaluate(ctx: &mut StageCtx, record: &[u8], spec: &PickSpec) -> Result<bool, 
     }
 }
 
-fn resolve(ctx: &mut StageCtx, record: &[u8], side: &Side) -> Result<PickVal, String> {
+fn resolve(ctx: &mut StageCtx, record: &mut Record, side: &Side) -> Result<PickVal, String> {
     match side {
         Side::Literal(b) => Ok(PickVal::Bytes(b.clone())),
         Side::Range(r) => {
@@ -280,11 +278,57 @@ fn resolve(ctx: &mut StageCtx, record: &[u8], side: &Side) -> Result<PickVal, St
                 };
             }
             if r.has_json_field() {
-                Ok(PickVal::Bytes(extract_input_range_checked(record, r)?))
+                Ok(PickVal::Bytes(extract_input_range_on(record, r)?))
             } else {
-                Ok(PickVal::Bytes(extract_input_range(record, r)))
+                Ok(PickVal::Bytes(extract_input_range(record.as_bytes(), r)))
             }
         }
+    }
+}
+
+fn numeric_holds(op: Op, left: &PickVal, right: &PickVal, spec: &PickSpec) -> Result<bool, String> {
+    if let (Some(a), Some(b)) = (json_number_f64(left), json_number_f64(right)) {
+        return Ok(num_holds_f64(op, a, b));
+    }
+    if let (Some(a), PickVal::Bytes(_) | PickVal::Number(_)) = (json_number_f64(left), right) {
+        let rn = pick_fp(right, "right", &spec.right, &spec.op_text)?;
+        return Ok(num_holds_f64(op, a, fp_as_f64(&rn)));
+    }
+    if let (PickVal::Bytes(_) | PickVal::Number(_), Some(b)) = (left, json_number_f64(right)) {
+        let ln = pick_fp(left, "left", &spec.left, &spec.op_text)?;
+        return Ok(num_holds_f64(op, fp_as_f64(&ln), b));
+    }
+    let ln = pick_fp(left, "left", &spec.left, &spec.op_text)?;
+    let rn = pick_fp(right, "right", &spec.right, &spec.op_text)?;
+    Ok(num_holds(op, &ln, &rn))
+}
+
+fn json_number_f64(val: &PickVal) -> Option<f64> {
+    match val {
+        PickVal::Number(n) => n.as_f64(),
+        _ => None,
+    }
+}
+
+fn fp_as_f64(n: &FpNum) -> f64 {
+    let mag = n.digits.parse::<f64>().unwrap_or(0.0) * 10f64.powi(n.exp);
+    if n.negative {
+        -mag
+    } else {
+        mag
+    }
+}
+
+fn num_holds_f64(op: Op, left: f64, right: f64) -> bool {
+    match op {
+        // Same sign and exactly equal (p.455). 0 and -0 differ in sign.
+        Op::NumEq => left == right && left.is_sign_negative() == right.is_sign_negative(),
+        Op::NumNe => !(left == right && left.is_sign_negative() == right.is_sign_negative()),
+        Op::NumLt => left < right,
+        Op::NumLe => left <= right,
+        Op::NumGt => left > right,
+        Op::NumGe => left >= right,
+        _ => unreachable!("strict op in num_holds_f64"),
     }
 }
 

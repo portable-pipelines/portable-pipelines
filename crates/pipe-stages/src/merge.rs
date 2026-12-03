@@ -16,7 +16,7 @@ use crate::common::{compare_keys, is_anycase, matches_abbrev, wait_peek};
 use crate::input_range::{
     extract_input_range, looks_like_input_range_start, parse_input_range, parse_xorc, InputRange,
 };
-use crate::missing_field::note_missing_json_field;
+use crate::missing_field::note_missing_json_field_bytes;
 
 const MAX_STREAMS: u32 = 9;
 const MAX_FIELDS: usize = 10;
@@ -218,7 +218,7 @@ fn pick_winner(
     for (_, rec) in recs {
         for field in &spec.fields {
             if let Some(range) = &field.range {
-                note_missing_json_field(ctx, "MERGE", rec.as_bytes(), range);
+                note_missing_json_field_bytes(ctx, "MERGE", rec.as_bytes(), range);
             }
         }
     }

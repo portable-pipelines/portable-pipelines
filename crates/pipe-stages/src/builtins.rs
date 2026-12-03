@@ -8,8 +8,8 @@ use crate::common::{
 };
 use crate::input_range::{parse_input_range, InputRange};
 use crate::json_row::{
-    display_json_value, lookup_json_path, parse_json_field_ref, parse_json_object, set_json_path,
-    write_json_object,
+    display_json_value, ensure_json_object, lookup_json_path, parse_json_field_ref,
+    record_from_json_object, set_json_path,
 };
 use crate::missing_field::{extract_range_noted, note_missing_json_field};
 
@@ -1001,8 +1001,8 @@ fn run_locate(ctx: &mut StageCtx, spec: LocateSpec, invert: bool, verb: &str) {
     if !ctx.output_connected(StreamId::PRIMARY) && !ctx.output_connected(StreamId::SECONDARY) {
         return;
     }
-    while let Ok(Some(r)) = ctx.read() {
-        let haystack = match locate_haystack(ctx, r.as_bytes(), &spec, verb) {
+    while let Ok(Some(mut r)) = ctx.read() {
+        let haystack = match locate_haystack(ctx, &mut r, &spec, verb) {
             Ok(bytes) => bytes,
             Err(e) => {
                 ctx.fail(format!("{verb}: {e}"));
@@ -1024,13 +1024,13 @@ fn run_locate(ctx: &mut StageCtx, spec: LocateSpec, invert: bool, verb: &str) {
 
 fn locate_haystack(
     ctx: &mut StageCtx,
-    bytes: &[u8],
+    record: &mut Record,
     spec: &LocateSpec,
     verb: &str,
 ) -> Result<Vec<u8>, String> {
     match &spec.range {
-        None => Ok(bytes.to_vec()),
-        Some(range) => extract_range_noted(ctx, verb, bytes, range),
+        None => Ok(record.as_bytes().to_vec()),
+        Some(range) => extract_range_noted(ctx, verb, record, range),
     }
 }
 
@@ -1167,14 +1167,19 @@ fn three_delim_pair(s: &str) -> Option<(String, String)> {
 
 fn run_change(ctx: &mut StageCtx, spec: ChangeSpec) {
     let secondary = ctx.output_connected(StreamId::SECONDARY);
-    while let Ok(Some(r)) = ctx.read() {
+    while let Ok(Some(mut r)) = ctx.read() {
         if let Some(range) = spec.range.as_ref() {
-            note_missing_json_field(ctx, "CHANGE", r.as_bytes(), range);
+            note_missing_json_field(ctx, "CHANGE", &mut r, range);
         }
         let applied = if spec.range.is_some() {
-            apply_change_json(r.as_bytes(), &spec)
+            apply_change_json(r, &spec)
         } else {
-            Ok(apply_change(r.as_bytes(), &spec))
+            let (out, changed) = apply_change(r.as_bytes(), &spec);
+            if changed {
+                Ok((Record::from(out), true))
+            } else {
+                Ok((r, false))
+            }
         };
         let (out, changed) = match applied {
             Ok(pair) => pair,
@@ -1192,29 +1197,30 @@ fn run_change(ctx: &mut StageCtx, spec: ChangeSpec) {
         } else {
             ctx.select_output(StreamId::PRIMARY);
         }
-        if ctx.write(Record::from(out)).is_err() {
+        if ctx.write(out).is_err() {
             break;
         }
     }
 }
 
-fn apply_change_json(bytes: &[u8], spec: &ChangeSpec) -> Result<(Vec<u8>, bool), String> {
+fn apply_change_json(mut record: Record, spec: &ChangeSpec) -> Result<(Record, bool), String> {
     let range = spec.range.as_ref().expect("CHANGE $field range is present");
     let path = range
         .sole_json_field()
         .ok_or_else(|| "CHANGE $field requires a field path".to_string())?;
-    let mut obj = parse_json_object(bytes)?;
-    let display = match lookup_json_path(&obj, path)? {
+    let obj = ensure_json_object(&mut record)?;
+    let display = match lookup_json_path(obj.as_ref(), path)? {
         Some(v) => display_json_value(v),
         None => Vec::new(),
     };
     let (new_display, changed) = apply_change(&display, spec);
     if !changed {
-        return Ok((bytes.to_vec(), false));
+        return Ok((record, false));
     }
+    let mut obj = obj.as_ref().clone();
     let text = String::from_utf8_lossy(&new_display).into_owned();
     set_json_path(&mut obj, path, serde_json::Value::String(text), true)?;
-    Ok((write_json_object(&obj)?.into_bytes(), true))
+    Ok((record_from_json_object(obj)?, true))
 }
 
 fn apply_change(bytes: &[u8], spec: &ChangeSpec) -> (Vec<u8>, bool) {
@@ -1453,8 +1459,8 @@ fn parse_sort(args: &[String]) -> Result<SortSpec, String> {
 fn run_sort(ctx: &mut StageCtx, spec: SortSpec) {
     let recs = ctx.read_all().unwrap_or_default();
     let mut indexed: Vec<(usize, Record, Vec<Vec<u8>>)> = Vec::with_capacity(recs.len());
-    for (i, rec) in recs.into_iter().enumerate() {
-        match sort_key_bytes(ctx, rec.as_bytes(), &spec) {
+    for (i, mut rec) in recs.into_iter().enumerate() {
+        match sort_key_bytes(ctx, &mut rec, &spec) {
             Ok(keys) => indexed.push((i, rec, keys)),
             Err(e) => {
                 ctx.fail(format!("SORT: {e}"));
@@ -1509,11 +1515,11 @@ fn run_sort(ctx: &mut StageCtx, spec: SortSpec) {
 
 fn sort_key_bytes(
     ctx: &mut StageCtx,
-    record: &[u8],
+    record: &mut Record,
     spec: &SortSpec,
 ) -> Result<Vec<Vec<u8>>, String> {
     if spec.keys.is_empty() {
-        return Ok(vec![record.to_vec()]);
+        return Ok(vec![record.as_bytes().to_vec()]);
     }
     let mut keys = Vec::with_capacity(spec.keys.len());
     for range in &spec.keys {

@@ -23,7 +23,7 @@ use parquet::file::properties::WriterProperties;
 use pipe_core::{StageCtx, StreamId};
 use serde_json::Value;
 
-use crate::json_row::parse_json_object;
+use crate::json_row::ensure_json_object;
 
 /// Rows per Parquet row group. Keeps the in-memory batch bounded after the
 /// schema has settled.
@@ -97,9 +97,9 @@ pub fn run_parquet_write(ctx: &mut StageCtx, spec: ParquetWriteSpec) {
     // After the first flush the Arrow schema is fixed.
     let mut schema_locked = false;
 
-    while let Ok(Some(rec)) = ctx.read() {
+    while let Ok(Some(mut rec)) = ctx.read() {
         recno += 1;
-        let value = match parse_json_object(rec.as_bytes()) {
+        let value = match ensure_json_object(&mut rec) {
             Ok(v) => v,
             Err(e) => {
                 ctx.fail(format!("PARQUET WRITE: {e}"));
@@ -119,11 +119,11 @@ pub fn run_parquet_write(ctx: &mut StageCtx, spec: ParquetWriteSpec) {
                 })
                 .collect();
         }
-        if let Err(e) = absorb_row(&mut fields, &value, recno, schema_locked) {
+        if let Err(e) = absorb_row(&mut fields, value.as_ref(), recno, schema_locked) {
             ctx.fail(format!("PARQUET WRITE: {e}"));
             return;
         }
-        pending.push((recno, value));
+        pending.push((recno, value.as_ref().clone()));
         if !schema_locked && fields_complete(&fields) && pending.len() >= ROW_GROUP_ROWS {
             match start_writer(&spec, &mut fields) {
                 Ok((s, w)) => {

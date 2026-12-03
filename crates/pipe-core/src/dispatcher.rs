@@ -2321,8 +2321,8 @@ mod tests {
         let joined = lines.join("\n");
         assert!(joined.contains("dispatcher start"), "{joined}");
         assert!(joined.contains("stage[0] literal start"), "{joined}");
-        assert!(joined.contains("WRITE stream=0 len=2"), "{joined}");
-        assert!(joined.contains("READ stream=0 len=2"), "{joined}");
+        assert!(joined.contains("WRITE stream=0 len=2 \"hi\""), "{joined}");
+        assert!(joined.contains("READ stream=0 len=2 \"hi\""), "{joined}");
         assert!(joined.contains("READ stream=0 EOF"), "{joined}");
         assert!(joined.contains("stage[0] literal end"), "{joined}");
         assert!(joined.contains("dispatcher end"), "{joined}");

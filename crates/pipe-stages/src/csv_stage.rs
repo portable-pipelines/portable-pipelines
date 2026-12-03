@@ -11,7 +11,7 @@
 use pipe_core::{Record, StageCtx};
 use serde_json::{Map, Value};
 
-use crate::json_row::{csv_detect_number, parse_json_object, write_json_object};
+use crate::json_row::{csv_detect_number, parse_json_object, record_from_json_object};
 
 pub fn csv(args: Vec<String>) -> Box<dyn FnOnce(&mut StageCtx)> {
     Box::new(move |ctx| {
@@ -150,8 +150,8 @@ fn emit_row(
         };
         map.insert(name.clone(), value);
     }
-    let rec = write_json_object(&Value::Object(map))?;
-    if ctx.write(Record::from(rec)).is_err() {
+    let rec = record_from_json_object(Value::Object(map))?;
+    if ctx.write(rec).is_err() {
         return Ok(());
     }
     Ok(())

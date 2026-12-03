@@ -39,7 +39,11 @@ impl Default for TraceConfig {
 
 impl TraceConfig {
     pub fn off() -> Self {
-        Self::default()
+        Self {
+            enabled: false,
+            preview_chars: 0,
+            sink: TraceSink::Stderr,
+        }
     }
 
     pub fn stderr() -> Self {
@@ -107,5 +111,24 @@ impl TraceConfig {
         let mut quoted = String::new();
         let _ = write!(quoted, " \"{out}\"");
         quoted
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Record;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    #[test]
+    fn off_does_not_build_a_preview() {
+        let rec = Record::from("hello world");
+        assert!(!TraceConfig::off().is_enabled());
+        assert!(TraceConfig::off().preview(&rec).is_empty());
+        let buf = Rc::new(RefCell::new(Vec::new()));
+        let on = TraceConfig::capture(Rc::clone(&buf));
+        assert!(on.is_enabled());
+        assert_eq!(on.preview(&rec), " \"hello world\"");
     }
 }
