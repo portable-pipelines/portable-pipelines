@@ -128,7 +128,7 @@ PARQUET path [$column ...]
 PARQUET WRITE path [SNAPPY|ZSTD|GZIP|LZ4|UNCOMPRESSED]
 ```
 
-The reader opens a Parquet file and writes one JSON object per row. It must be first. Optional `$column` names keep those columns. The writer reads JSON objects and writes a Parquet file. It must not be first. It copies records through when its output is connected. SNAPPY is the default codec. The schema is the first object's keys; each field's type is the first non-null value. Extra keys are ignored. A type mismatch fails the stage.
+The reader opens a Parquet file and writes one JSON object per row. It must be first. Optional `$column` names keep those columns. The writer reads JSON objects and writes a Parquet file. It must not be first. It copies records through when its output is connected. SNAPPY is the default codec. The schema is the first object's keys; each field's type is the first non-null value. Extra keys are ignored. Integer and float in one field become float before the first row group is written. Other type mismatches fail the stage.
 
 ## 6. What this increment leaves out
 

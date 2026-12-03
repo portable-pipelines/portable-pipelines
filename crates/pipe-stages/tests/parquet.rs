@@ -425,6 +425,18 @@ fn parquet_meta(path: &Path) -> (usize, Compression) {
     (n, codec)
 }
 
+fn parquet_field_type(path: &Path, name: &str) -> DataType {
+    let file = File::open(path).unwrap();
+    let builder =
+        parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder::try_new(file).unwrap();
+    builder
+        .schema()
+        .field_with_name(name)
+        .unwrap()
+        .data_type()
+        .clone()
+}
+
 fn emit_json(records: &[&str]) -> Box<dyn FnOnce(&mut StageCtx)> {
     let records: Vec<String> = records.iter().map(|s| (*s).to_string()).collect();
     Box::new(move |ctx| {
@@ -538,6 +550,52 @@ fn write_type_mismatch_names_field_record_and_types() {
     assert!(err.contains("record 2"), "{err}");
     assert!(lower.contains("string"), "{err}");
     assert!(lower.contains("integer"), "{err}");
+}
+
+#[test]
+fn write_integer_then_float_promotes_to_float() {
+    let path = temp_path("int-then-float");
+    run_write(&[r#"{"qty":1}"#, r#"{"qty":1.5}"#], &path, &[]).unwrap();
+    assert_eq!(parquet_field_type(&path, "qty"), DataType::Float64);
+    let out = run_spec_collect(&format!("parquet {}", path.display()));
+    let _ = std::fs::remove_file(&path);
+    let rows: Vec<Value> = out
+        .iter()
+        .map(|s| serde_json::from_str(s).unwrap())
+        .collect();
+    assert_eq!(rows[0]["qty"].as_f64(), Some(1.0));
+    assert_eq!(rows[1]["qty"].as_f64(), Some(1.5));
+}
+
+#[test]
+fn write_float_then_integer_writes_integers_as_floats() {
+    let path = temp_path("float-then-int");
+    run_write(&[r#"{"qty":1.5}"#, r#"{"qty":3}"#], &path, &[]).unwrap();
+    assert_eq!(parquet_field_type(&path, "qty"), DataType::Float64);
+    let out = run_spec_collect(&format!("parquet {}", path.display()));
+    let _ = std::fs::remove_file(&path);
+    let rows: Vec<Value> = out
+        .iter()
+        .map(|s| serde_json::from_str(s).unwrap())
+        .collect();
+    assert_eq!(rows[0]["qty"].as_f64(), Some(1.5));
+    assert_eq!(rows[1]["qty"].as_f64(), Some(3.0));
+}
+
+#[test]
+fn write_float_after_flushed_integer_suggests_decimals() {
+    let path = temp_path("float-after-flush");
+    let mut rows: Vec<String> = (0..1024).map(|i| format!(r#"{{"qty":{i}}}"#)).collect();
+    rows.push(r#"{"qty":1.5}"#.to_string());
+    let refs: Vec<&str> = rows.iter().map(|s| s.as_str()).collect();
+    let err = run_write(&refs, &path, &[]).unwrap_err();
+    let _ = std::fs::remove_file(&path);
+    let lower = err.to_ascii_lowercase();
+    assert!(err.contains("$qty"), "{err}");
+    assert!(err.contains("record 1025"), "{err}");
+    assert!(lower.contains("float"), "{err}");
+    assert!(lower.contains("integer"), "{err}");
+    assert!(lower.contains("decimal"), "{err}");
 }
 
 #[test]

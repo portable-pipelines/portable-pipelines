@@ -17,8 +17,12 @@ workspace version in `Cargo.toml`.
   SNAPPY is the default. It must not be first, and it copies records
   through when its output is connected, like `>`. The schema is inferred
   from the first non-null value of each field; a field that stays null
-  is optional UTF-8. Extra keys are ignored. A type mismatch fails the
-  stage and names the field, the record, and the types. Official
+  is optional UTF-8. Extra keys are ignored. Integer and float in one
+  field become float before the first row group is written; integers in
+  a float column are written as floats. After a flush, a float in an
+  integer column fails and suggests writing the first values as
+  decimals. Other type mismatches fail and name the field, the record,
+  and the types. Official
   `parquet` crate 59.3.x (arrow feature, snappy/gzip/lz4/zstd; not 60.x).
   User page: [docs/json-and-fields.md](docs/json-and-fields.md).
 

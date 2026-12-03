@@ -1350,8 +1350,16 @@ the type of its first non-null value: a boolean, an integer, a float, a
 string, a nested array, or a nested object. A field that stays null
 becomes optional UTF-8. A later record that omits a field writes null.
 Extra keys that were not in the first object are ignored, the same way
-`csv write` ignores extra keys. A value whose type does not match the
-schema fails the stage and names the field, the record, and the types.
+`csv write` ignores extra keys.
+
+Integer and float are one numeric family. If `$qty` has both, the column
+becomes float, and integers are written as floats. That choice is made
+from the rows still in memory before the first row group is written.
+After a row group is on disk, a float in an integer column fails the
+stage. The message names the field, the record, and the types, and it
+says to write the first values as decimals if the column should be
+float. Other type mismatches still fail and name the field, the record,
+and the types.
 
 This command reads the sales CSV, writes a Parquet file, and prints the
 same JSON objects:

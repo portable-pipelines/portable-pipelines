@@ -4,7 +4,9 @@
 //! SNAPPY is the default. Must not be first. Copies each record through when
 //! the primary output is connected, like `>`. The schema is inferred from the
 //! first non-null value of each field; a field that stays null is optional
-//! UTF-8. Extra keys are ignored. A type mismatch fails the stage.
+//! UTF-8. Extra keys are ignored. Integer and float in one field become
+//! float before the first row group is written. Other type mismatches fail
+//! the stage.
 
 use std::fs::File;
 use std::sync::Arc;
@@ -91,6 +93,9 @@ pub fn run_parquet_write(ctx: &mut StageCtx, spec: ParquetWriteSpec) {
     let mut recno: u64 = 0;
     let mut writer: Option<ArrowWriter<File>> = None;
     let mut schema: Option<SchemaRef> = None;
+    // Int vs float can still promote while rows are only in `pending`.
+    // After the first flush the Arrow schema is fixed.
+    let mut schema_locked = false;
 
     while let Ok(Some(rec)) = ctx.read() {
         recno += 1;
@@ -114,12 +119,12 @@ pub fn run_parquet_write(ctx: &mut StageCtx, spec: ParquetWriteSpec) {
                 })
                 .collect();
         }
-        if let Err(e) = absorb_row(&mut fields, &value, recno) {
+        if let Err(e) = absorb_row(&mut fields, &value, recno, schema_locked) {
             ctx.fail(format!("PARQUET WRITE: {e}"));
             return;
         }
         pending.push((recno, value));
-        if schema.is_none() && fields_complete(&fields) {
+        if !schema_locked && fields_complete(&fields) && pending.len() >= ROW_GROUP_ROWS {
             match start_writer(&spec, &mut fields) {
                 Ok((s, w)) => {
                     schema = Some(s);
@@ -130,6 +135,7 @@ pub fn run_parquet_write(ctx: &mut StageCtx, spec: ParquetWriteSpec) {
                     return;
                 }
             }
+            schema_locked = true;
         }
         if let (Some(sch), Some(w)) = (schema.as_ref(), writer.as_mut()) {
             if pending.len() >= ROW_GROUP_ROWS {
@@ -271,6 +277,9 @@ fn append_json(
                 Some(Value::Number(n)) if n.as_i64().is_some() => {
                     b.append_value(n.as_i64().unwrap());
                 }
+                Some(other) if json_kind(other) == "float" => {
+                    return Err(float_after_int_flush(path, recno));
+                }
                 Some(other) => return Err(mismatch(path, recno, other, "integer")),
             }
         }
@@ -278,7 +287,7 @@ fn append_json(
             let b = downcast::<Float64Builder>(builder, "float")?;
             match value {
                 None => b.append_null(),
-                Some(Value::Number(n)) if n.as_i64().is_none() => {
+                Some(Value::Number(n)) => {
                     let f = n
                         .as_f64()
                         .ok_or_else(|| mismatch(path, recno, &Value::Number(n.clone()), "float"))?;
@@ -380,6 +389,12 @@ fn mismatch(path: &str, recno: u64, value: &Value, expected: &str) -> String {
     )
 }
 
+fn float_after_int_flush(path: &str, recno: u64) -> String {
+    format!(
+        "field {path} on record {recno} is a float; expected integer. Write the first values as decimals if this column should be float."
+    )
+}
+
 fn json_kind(value: &Value) -> &'static str {
     match value {
         Value::Null => "null",
@@ -457,12 +472,17 @@ fn infer_value(value: &Value) -> Inferred {
     }
 }
 
-fn absorb_row(fields: &mut [InferredField], row: &Value, recno: u64) -> Result<(), String> {
+fn absorb_row(
+    fields: &mut [InferredField],
+    row: &Value,
+    recno: u64,
+    locked: bool,
+) -> Result<(), String> {
     let map = row.as_object().unwrap();
     for field in fields.iter_mut() {
         let path = format!("${}", field.name);
         if let Some(v) = map.get(&field.name) {
-            absorb_slot(&mut field.ty, v, recno, &path)?;
+            absorb_slot(&mut field.ty, v, recno, &path, locked)?;
         }
     }
     Ok(())
@@ -473,6 +493,7 @@ fn absorb_slot(
     value: &Value,
     recno: u64,
     path: &str,
+    locked: bool,
 ) -> Result<(), String> {
     if value.is_null() {
         return Ok(());
@@ -481,24 +502,44 @@ fn absorb_slot(
         None => {
             *slot = Some(infer_value(value));
             if let Some(inferred) = slot.as_mut() {
-                refine(inferred, value, recno, path)?;
+                refine(inferred, value, recno, path, locked)?;
             }
             Ok(())
         }
-        Some(inferred) => refine(inferred, value, recno, path),
+        Some(inferred) => refine(inferred, value, recno, path, locked),
     }
 }
 
-fn refine(inferred: &mut Inferred, value: &Value, recno: u64, path: &str) -> Result<(), String> {
+fn refine(
+    inferred: &mut Inferred,
+    value: &Value,
+    recno: u64,
+    path: &str,
+    locked: bool,
+) -> Result<(), String> {
+    if let Value::Number(n) = value {
+        match inferred {
+            Inferred::Int => {
+                if n.as_i64().is_some() {
+                    return Ok(());
+                }
+                if locked {
+                    return Err(float_after_int_flush(path, recno));
+                }
+                *inferred = Inferred::Float;
+                return Ok(());
+            }
+            Inferred::Float => return Ok(()),
+            _ => {}
+        }
+    }
     match (inferred, value) {
         (Inferred::Bool, Value::Bool(_)) => Ok(()),
-        (Inferred::Int, Value::Number(n)) if n.as_i64().is_some() => Ok(()),
-        (Inferred::Float, Value::Number(n)) if n.as_i64().is_none() => Ok(()),
         (Inferred::Utf8, Value::String(_)) => Ok(()),
         (Inferred::List(inner), Value::Array(items)) => {
             for (i, item) in items.iter().enumerate() {
                 let child = format!("{path}.{i}");
-                absorb_slot(inner.as_mut(), item, recno, &child)?;
+                absorb_slot(inner.as_mut(), item, recno, &child, locked)?;
             }
             Ok(())
         }
@@ -506,7 +547,7 @@ fn refine(inferred: &mut Inferred, value: &Value, recno: u64, path: &str) -> Res
             for field in fields.iter_mut() {
                 let child = format!("{path}.{}", field.name);
                 if let Some(v) = map.get(&field.name) {
-                    absorb_slot(&mut field.ty, v, recno, &child)?;
+                    absorb_slot(&mut field.ty, v, recno, &child, locked)?;
                 }
             }
             Ok(())
@@ -605,15 +646,55 @@ mod tests {
     }
 
     #[test]
-    fn infer_integer_vs_float() {
+    fn infer_integer_vs_float_promotes_until_locked() {
         let mut slot = None;
-        absorb_slot(&mut slot, &Value::from(3), 1, "$qty").unwrap();
+        absorb_slot(&mut slot, &Value::from(3), 1, "$qty", false).unwrap();
         assert!(matches!(slot, Some(Inferred::Int)));
-        let err = absorb_slot(&mut slot, &serde_json::json!(1.5), 2, "$qty").unwrap_err();
-        assert!(err.contains("record 2"), "{err}");
+        absorb_slot(&mut slot, &serde_json::json!(1.5), 2, "$qty", false).unwrap();
+        assert!(matches!(slot, Some(Inferred::Float)));
+        absorb_slot(&mut slot, &Value::from(4), 3, "$qty", false).unwrap();
+        assert!(matches!(slot, Some(Inferred::Float)));
+    }
+
+    #[test]
+    fn infer_float_then_integer_stays_float() {
+        let mut slot = None;
+        absorb_slot(&mut slot, &serde_json::json!(1.5), 1, "$qty", false).unwrap();
+        assert!(matches!(slot, Some(Inferred::Float)));
+        absorb_slot(&mut slot, &Value::from(3), 2, "$qty", false).unwrap();
+        assert!(matches!(slot, Some(Inferred::Float)));
+    }
+
+    #[test]
+    fn infer_nested_integer_then_float_promotes() {
+        let mut slot = None;
+        absorb_slot(&mut slot, &serde_json::json!({"qty": 1}), 1, "$item", false).unwrap();
+        absorb_slot(
+            &mut slot,
+            &serde_json::json!({"qty": 1.5}),
+            2,
+            "$item",
+            false,
+        )
+        .unwrap();
+        match slot {
+            Some(Inferred::Struct(fields)) => {
+                assert!(matches!(fields[0].ty, Some(Inferred::Float)));
+            }
+            other => panic!("expected struct, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn float_after_locked_integer_names_field_and_suggests_decimals() {
+        let mut slot = None;
+        absorb_slot(&mut slot, &Value::from(3), 1, "$qty", false).unwrap();
+        let err = absorb_slot(&mut slot, &serde_json::json!(1.5), 1025, "$qty", true).unwrap_err();
+        assert!(err.contains("record 1025"), "{err}");
         assert!(err.contains("$qty"), "{err}");
         assert!(err.contains("float"), "{err}");
         assert!(err.contains("integer"), "{err}");
+        assert!(err.to_ascii_lowercase().contains("decimal"), "{err}");
     }
 
     #[test]
@@ -622,7 +703,7 @@ mod tests {
             name: "note".into(),
             ty: None,
         }];
-        absorb_row(&mut fields, &serde_json::json!({"note": null}), 1).unwrap();
+        absorb_row(&mut fields, &serde_json::json!({"note": null}), 1, false).unwrap();
         assert!(!fields_complete(&fields));
         fill_unknown_utf8(&mut fields);
         assert!(matches!(fields[0].ty, Some(Inferred::Utf8)));
