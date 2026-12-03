@@ -23,7 +23,8 @@ fn try_spec_collect(spec: &str) -> Result<Vec<String>, String> {
     let full = format!("{spec} | >>COLLECT");
     let parsed = parse_pipeline(&full).expect("parse");
     pipe_stages::run_parsed(&parsed, &reg).map_err(|e| e.to_string())?;
-    Ok(collected.borrow().clone())
+    let copied = collected.borrow().clone();
+    Ok(copied)
 }
 
 fn run_spec_collect(spec: &str) -> Vec<String> {
