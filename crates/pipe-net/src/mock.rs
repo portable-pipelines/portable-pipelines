@@ -1,6 +1,6 @@
 //! In-process HTTP/1.1 server on 127.0.0.1 for tests. No TLS, no extra crates.
 
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -238,13 +238,32 @@ fn handle_conn<F>(
     if write_response(&mut stream, &resp).is_err() {
         return;
     }
-    // Do not shutdown(Write) and do not read-wait after Connection: close:
-    // both RST ureq's chunked decoder on Windows (10053). Hold the socket
-    // briefly so the client can drain the body, then drop (a graceful FIN).
-    thread::spawn(move || {
-        thread::sleep(Duration::from_millis(250));
-        drop(stream);
-    });
+    // Do not shutdown(Write): that FIN raced ureq's chunked decoder.
+    // Unix: wait for the client to close. Windows: a read-wait after
+    // Connection: close aborts with 10053, so hold the socket without
+    // reading, then drop.
+    if cfg!(windows) {
+        thread::spawn(move || {
+            thread::sleep(Duration::from_millis(1000));
+            drop(stream);
+        });
+    } else {
+        wait_peer_close(&mut stream);
+    }
+}
+
+fn wait_peer_close(stream: &mut TcpStream) {
+    let _ = stream.set_nonblocking(false);
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+    let mut buf = [0u8; 256];
+    loop {
+        match stream.read(&mut buf) {
+            Ok(0) => break,
+            Ok(_) => {}
+            Err(e) if e.kind() == ErrorKind::Interrupted => {}
+            Err(_) => break,
+        }
+    }
 }
 
 fn read_request(stream: &mut TcpStream) -> Option<CapturedRequest> {
