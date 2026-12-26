@@ -2040,6 +2040,10 @@ to write. It has one input and one output; the output connection is
 optional on WRITE. Opening the graph does not call Google; Step and
 Run do.
 
+A bakery walkthrough that reads an Excel workbook, writes SQLite and
+Arrow, and shows the matching Google Sheets write is in
+[examples/sales-rollup/README.md](../examples/sales-rollup/README.md).
+
 ---
 
 ## Cookbook

@@ -260,6 +260,16 @@ show_example \
     no
 
 show_example \
+    'arrow examples/orders.arrow $customer $qty | spec $customer 1 / x/ next $qty next | console' \
+    'Ann x3, then Ben x1, then Cam x2' \
+    no
+
+show_example \
+    "sqlite examples/orders.db /SELECT customer, amount FROM orders WHERE region = 'East'/ | spec \$customer 1 / / next \$amount next | console" \
+    'Ann 120, then Cam 200' \
+    no
+
+show_example \
     '< examples/orders.csv | csv | pick $region == /East/ | spec $customer 1 / / next $amount next | console' \
     'Ann 120, then Cam 200' \
     no

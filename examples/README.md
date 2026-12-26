@@ -47,6 +47,13 @@ pipe "sqlite examples\orders.db orders | json add $total = $qty * $amount | pick
 pipe "< examples\orders.csv | csv | sqlite write orders-out.db orders | console"
 pipe "excel examples\orders.xlsx | json add $total = $qty * $amount | pick $total > /100/ | spec $customer 1 / spent / next $total next | console"
 pipe "< examples\orders.csv | csv | excel write orders-out.xlsx | console"
+pipe "gsheets YOUR_SHEET_ID | console"
+pipe "gsheets https://docs.google.com/spreadsheets/d/YOUR_SHEET_ID/edit | console"
+pipe "gsheets YOUR_SHEET_ID TOKEN ENV GOOGLE_SHEETS_TOKEN | console"
+pipe "gsheets YOUR_SHEET_ID KEYFILE C:\keys\sheets.json | console"
+pipe "< examples\orders.csv | csv | gsheets write YOUR_SHEET_ID TOKEN ENV GOOGLE_SHEETS_TOKEN | console"
+pipe "< examples\orders.csv | csv | gsheets write YOUR_SHEET_ID APPEND TOKEN ENV GOOGLE_SHEETS_TOKEN | console"
+pipe "< examples\orders.csv | csv | gsheets write YOUR_SHEET_ID REPLACE KEYFILE C:\keys\sheets.json | console"
 pipe "< examples\library.json | spec $books.0.title 1 | console"
 pipe "< examples\library.json | json split $books | spec $title 1 | console"
 pipe "< examples\libs.jsonl | pick $branch == /Harbor/ | json split $books | json collect $books | console"
@@ -56,6 +63,8 @@ pipe "< examples\objects.json | json objects | take 10 | spec $title 1 | console
 ```
 
 A dollar sign followed by a field name, such as `$qty`, is the value of that field. `$books.0.title` is a 0-based array index. These Windows lines are for Command Prompt.
+
+Replace `YOUR_SHEET_ID` with the ID from your spreadsheet URL (the long token between `/d/` and `/edit`). For a public read with no token and no key file, open Share in Google Sheets and choose Anyone with the link can view. That is the ordinary Share menu, not a special API option. `TOKEN ENV` and `KEYFILE` are for a private sheet and for every write. `REPLACE` is the default write; `APPEND` adds rows.
 
 In Command Prompt you can leave off the `.\`. A space before `|` becomes part of the record (a trailing blank), so the first example has no space before `|`.
 
@@ -82,6 +91,13 @@ Linux and macOS, from the folder that contains `pipe`:
 ./pipe '< examples/orders.csv | csv | sqlite write orders-out.db orders | console'
 ./pipe 'excel examples/orders.xlsx | json add $total = $qty * $amount | pick $total > /100/ | spec $customer 1 / spent / next $total next | console'
 ./pipe '< examples/orders.csv | csv | excel write orders-out.xlsx | console'
+./pipe 'gsheets YOUR_SHEET_ID | console'
+./pipe 'gsheets https://docs.google.com/spreadsheets/d/YOUR_SHEET_ID/edit | console'
+./pipe 'gsheets YOUR_SHEET_ID TOKEN ENV GOOGLE_SHEETS_TOKEN | console'
+./pipe 'gsheets YOUR_SHEET_ID KEYFILE keys/sheets.json | console'
+./pipe '< examples/orders.csv | csv | gsheets write YOUR_SHEET_ID TOKEN ENV GOOGLE_SHEETS_TOKEN | console'
+./pipe '< examples/orders.csv | csv | gsheets write YOUR_SHEET_ID APPEND TOKEN ENV GOOGLE_SHEETS_TOKEN | console'
+./pipe '< examples/orders.csv | csv | gsheets write YOUR_SHEET_ID REPLACE KEYFILE keys/sheets.json | console'
 ./pipe '< examples/library.json | spec $books.0.title 1 | console'
 ./pipe '< examples/library.json | json split $books | spec $title 1 | console'
 ./pipe '< examples/libs.jsonl | pick $branch == /Harbor/ | json split $books | json collect $books | console'
@@ -90,7 +106,7 @@ Linux and macOS, from the folder that contains `pipe`:
 ./pipe '< examples/objects.json | json objects | take 10 | spec $title 1 | console'
 ```
 
-A dollar sign followed by a field name, such as `$qty`, is the value of that field. `$books.0.title` is a 0-based array index. On Linux and macOS the JSON examples use single quotes so `$qty` reaches pipe.
+A dollar sign followed by a field name, such as `$qty`, is the value of that field. `$books.0.title` is a 0-based array index. On Linux and macOS the JSON examples use single quotes so `$qty` reaches pipe. The Google Sheets lines use the same `YOUR_SHEET_ID` placeholder as the Windows block; share the sheet as Anyone with the link can view for a public read, or pass `TOKEN ENV` or `KEYFILE` for a private sheet and for every write.
 
 A `.py` program named in the pipeline reads records and writes records, the same way a `.rexx` program does. Python stages need Python 3.10 or later on the machine. The tour skips those demos if Python is not found.
 
@@ -143,6 +159,7 @@ The JUXTAPOSE example shows how to add the owning USER to each MDISK line. STRFI
 - `update-*.txt`: sample files for the UPDATE stage
 - `showcase/`: ASA print report to JSON Lines
 - `marina/`: Cedar Cove harbor, four CSV tables to nested documents and back
+- `sales-rollup/`: Harbor Street bakery, an Excel workbook of daily sales into SQLite and Arrow, and the matching Google Sheets write
 - `wikipedia-population/`: fetch Wikipedia’s states-by-population table with `HTTP`, then `HTMLTABLE` to reshape the first table
 
 ## Live CALLPIPE from a Regina stage

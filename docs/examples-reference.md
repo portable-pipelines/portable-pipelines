@@ -6906,6 +6906,199 @@ Output:
 {"books":[{"title":"Sula","copies":2}]}
 ```
 
+## Parquet, Arrow, SQLite, Excel, and Google Sheets
+
+These stages read and write JSON object records, the same shape as `csv`.
+User-facing reference: [json-and-fields.md](json-and-fields.md). On Linux
+and macOS, swap the double quotes around the specification for single
+quotes so `$qty` reaches pipe.
+
+```text
+pipe "parquet examples/orders.parquet | json add $total = $qty * $amount | pick $total > /100/ | spec $customer 1 / spent / next $total next | console"
+```
+
+Output:
+```text
+Ann spent 360
+Cam spent 400
+```
+
+```text
+pipe "arrow examples/orders.arrow | json add $total = $qty * $amount | pick $total > /100/ | spec $customer 1 / spent / next $total next | console"
+```
+
+Output:
+```text
+Ann spent 360
+Cam spent 400
+```
+
+```text
+pipe "arrow examples/orders.arrow $customer $qty | spec $customer 1 / x/ next $qty next | console"
+```
+
+Output:
+```text
+Ann x3
+Ben x1
+Cam x2
+```
+
+```text
+pipe "sqlite examples/orders.db orders | json add $total = $qty * $amount | pick $total > /100/ | spec $customer 1 / spent / next $total next | console"
+```
+
+Output:
+```text
+Ann spent 360
+Cam spent 400
+```
+
+```text
+pipe "sqlite examples/orders.db /SELECT customer, amount FROM orders WHERE region = 'East'/ | spec $customer 1 / / next $amount next | console"
+```
+
+Output:
+```text
+Ann 120
+Cam 200
+```
+
+```text
+pipe "excel examples/orders.xlsx | json add $total = $qty * $amount | pick $total > /100/ | spec $customer 1 / spent / next $total next | console"
+```
+
+Output:
+```text
+Ann spent 360
+Cam spent 400
+```
+
+The writers copy records through when the output is connected. They write
+a host file, so the harvest keeps the specification without asserting the
+file:
+
+```text
+pipe "< examples/orders.csv | csv | parquet write orders-out.parquet | console"
+```
+
+```text
+pipe "< examples/orders.csv | csv | arrow write orders-out.arrow | console"
+```
+
+```text
+pipe "< examples/orders.csv | csv | sqlite write orders-out.db orders | console"
+```
+
+```text
+pipe "< examples/orders.csv | csv | excel write orders-out.xlsx | console"
+```
+
+`GSHEETS` reads a Google spreadsheet. A sheet shared as Anyone with the
+link can view needs no token. Replace `YOUR_SHEET_ID` with the ID from
+your spreadsheet URL. Private reads and every write need `TOKEN ENV` or
+`KEYFILE`. `REPLACE` is the default write; `APPEND` adds rows. These
+lines talk to Google, so the harvest does not run them:
+
+```text
+pipe "gsheets YOUR_SHEET_ID | console"
+```
+
+```text
+pipe "gsheets https://docs.google.com/spreadsheets/d/YOUR_SHEET_ID/edit | console"
+```
+
+```text
+pipe "gsheets YOUR_SHEET_ID TOKEN ENV GOOGLE_SHEETS_TOKEN | console"
+```
+
+```text
+pipe "gsheets YOUR_SHEET_ID KEYFILE keys/sheets.json | console"
+```
+
+```text
+pipe "< examples/orders.csv | csv | gsheets write YOUR_SHEET_ID TOKEN ENV GOOGLE_SHEETS_TOKEN | console"
+```
+
+```text
+pipe "< examples/orders.csv | csv | gsheets write YOUR_SHEET_ID APPEND TOKEN ENV GOOGLE_SHEETS_TOKEN | console"
+```
+
+```text
+pipe "< examples/orders.csv | csv | gsheets write YOUR_SHEET_ID REPLACE KEYFILE keys/sheets.json | console"
+```
+
+## Harbor Street bakery: Excel, SQLite, Arrow, and Google Sheets
+
+The office at Harbor Street writes each day's sales into a workbook. The
+walkthrough is
+[examples/sales-rollup/README.md](../examples/sales-rollup/README.md).
+`excel` reads the workbook. `json add` and `pick` keep the lines over
+twenty-five dollars. `sqlite write` and `arrow write` store those rows.
+The harvested lines below are the offline commands that do not write a
+host file.
+
+```text
+pipe "excel examples/sales-rollup/sales.xlsx | console"
+```
+
+Output:
+```text
+{"sold_on":"2026-12-20","shop":"Harbor Street","pastry":"Almond croissant","aisle":"Case","qty":4,"unit_price":5}
+{"sold_on":"2026-12-20","shop":"Harbor Street","pastry":"Rye loaf","aisle":"Shelf","qty":2,"unit_price":7}
+{"sold_on":"2026-12-20","shop":"Quay Side","pastry":"Almond croissant","aisle":"Case","qty":12,"unit_price":5}
+{"sold_on":"2026-12-20","shop":"Quay Side","pastry":"Lemon tart","aisle":"Case","qty":3,"unit_price":6}
+{"sold_on":"2026-12-21","shop":"Harbor Street","pastry":"Rye loaf","aisle":"Shelf","qty":1,"unit_price":7}
+{"sold_on":"2026-12-21","shop":"Quay Side","pastry":"Pecan bun","aisle":"Case","qty":8,"unit_price":4}
+{"sold_on":"2026-12-21","shop":"Harbor Street","pastry":"Lemon tart","aisle":"Case","qty":6,"unit_price":6}
+{"sold_on":"2026-12-21","shop":"Quay Side","pastry":"Rye loaf","aisle":"Shelf","qty":4,"unit_price":7}
+```
+
+```text
+pipe "excel examples/sales-rollup/sales.xlsx | json add $line_total = $qty * $unit_price | pick $line_total > /25/ | spec $shop 1 / / next $pastry next / / next $line_total next | console"
+```
+
+Output:
+```text
+Quay Side Almond croissant 60
+Quay Side Pecan bun 32
+Harbor Street Lemon tart 36
+Quay Side Rye loaf 28
+```
+
+The write commands create `examples/sales-rollup/out/`. The harvest keeps
+the specification without asserting the file:
+
+```text
+pipe "excel examples/sales-rollup/sales.xlsx | json add $line_total = $qty * $unit_price | pick $line_total > /25/ | sqlite write examples/sales-rollup/out/sales.db lines REPLACE | console"
+```
+
+```text
+pipe "excel examples/sales-rollup/sales.xlsx | json add $line_total = $qty * $unit_price | pick $line_total > /25/ | arrow write examples/sales-rollup/out/sales.arrow | console"
+```
+
+After those writes, this groups the cleaned lines by shop. The harvest
+skips it because the database is generated:
+
+```text
+pipe "sqlite examples/sales-rollup/out/sales.db #SELECT shop, SUM(line_total) AS total FROM lines GROUP BY shop ORDER BY shop# | spec $shop 1 / / next $total next | console"
+```
+
+```text
+pipe "sqlite examples/sales-rollup/out/sales.db lines | spec $shop 1 / / next $pastry next / / next $line_total next | console"
+```
+
+```text
+pipe "arrow examples/sales-rollup/out/sales.arrow | spec $shop 1 / / next $pastry next / / next $line_total next | console"
+```
+
+Publishing the shop summary needs `TOKEN ENV` or `KEYFILE`. The harvest
+does not call Google:
+
+```text
+pipe "sqlite examples/sales-rollup/out/sales.db #SELECT shop, SUM(line_total) AS total FROM lines GROUP BY shop ORDER BY shop# | gsheets write YOUR_SHEET_ID TOKEN ENV GOOGLE_SHEETS_TOKEN | console"
+```
+
 ## HTML tags, character references, and tables
 
 `UNTAG` removes HTML and XML tags from each record. `HTMLDECODE` converts
