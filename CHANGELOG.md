@@ -5,6 +5,8 @@ workspace version in `Cargo.toml`.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-26
+
 - **GSHEETS** reader and writer, behind the `gsheets` cargo feature
   (on by default, and included with `http`, `parquet`, `arrow`,
   `sqlite`, and `excel` in `pipe-cli` and `pipe-gui`). The reader is
@@ -95,6 +97,18 @@ workspace version in `Cargo.toml`.
   and type-mismatch messages match `parquet write`. Official
   `arrow-ipc` crate 59.3.x (lz4 and zstd; not 60.x). User page:
   [docs/json-and-fields.md](docs/json-and-fields.md).
+
+- Harbor Street bakery walkthrough
+  (`examples/sales-rollup/`): read `sales.xlsx`, compute `$line_total`,
+  keep rows over 25, write SQLite and Arrow, and show the matching
+  `gsheets write`. Copy-and-paste Command Prompt and Linux/macOS
+  lines for ARROW, SQLITE, EXCEL, and GSHEETS live in
+  [examples/README.md](examples/README.md). Harvested catalog:
+  [docs/examples-reference.md](docs/examples-reference.md).
+
+- The Additional stages section of [docs/STATUS.md](docs/STATUS.md)
+  now points at [docs/json-and-fields.md](docs/json-and-fields.md)
+  for field-path rules (`$qty`, `$a.b`, `$books.0.title`).
 
 ## [0.5.0] - 2026-12-03
 
@@ -949,6 +963,7 @@ What ships:
 This release does not publish crates to crates.io. The workspace crates set
 `publish = false` (the `pipe-cli` crate name is already taken there).
 
+[0.6.0]: https://github.com/portable-pipelines/portable-pipelines/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/portable-pipelines/portable-pipelines/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/portable-pipelines/portable-pipelines/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/portable-pipelines/portable-pipelines/compare/v0.3.4...v0.4.0
