@@ -10,7 +10,7 @@ User-facing reference (copy-and-paste examples, quoting, optional `$`): [`../jso
 
 A record may be one JSON object. Built-in stages that already take an input range can then name a field (`$qty`, `$user.city`, `$books.0.title`) instead of a column. Records that are not JSON stay ordinary bytes. SPEC writes plain text, so JSON is only on the path while a later stage still wants it.
 
-The same object shape is what CSV, PARQUET, ARROW, and SQLITE produce and consume, and what a later SQL or xlsx reader or writer would produce and consume. JSON, CSV, PARQUET, ARROW, and SQLITE ship today.
+The same object shape is what CSV, PARQUET, ARROW, SQLITE, and EXCEL produce and consume, and what a later SQL reader or writer would produce and consume. JSON, CSV, PARQUET, ARROW, SQLITE, and EXCEL ship today.
 
 ## 2. Record model
 
@@ -149,12 +149,21 @@ SQLITE WRITE path table [APPEND|REPLACE]
 
 The reader opens a SQLite file read-only and writes one JSON object per row. It must be first. A bare table name selects every row. A delimited string is SQL. The writer reads JSON objects and inserts them into a table. It must not be first. It copies records through when its output is connected. APPEND is the default; REPLACE drops and recreates the table. Schema inference matches PARQUET WRITE for extra keys, missing keys, and integer/float widening. Booleans become INTEGER 0 or 1. Nested arrays and objects become TEXT.
 
+## 5d. EXCEL stage
+
+```text
+EXCEL path [SHEET sheet] [RANGE A1:Z99] [NOHEADERS]
+EXCEL WRITE path [SHEET name]
+```
+
+The reader opens a workbook and writes one JSON object per row. It must be first. SHEET is an exact worksheet name, or a 1-based index when that token is not also a sheet name. RANGE is an A1 cell range. The first row is the header unless NOHEADERS (`col1`, `col2`, …). The writer reads JSON objects and writes an `.xlsx` file. It must not be first. It copies records through when its output is connected. Sheet1 is the default. Column order is first-seen field order across incoming records. Nested arrays and objects become compact JSON strings.
+
 ## 6. What this increment leaves out
 
 - A JSON Lines file driver as its own stage (one object per line is already a record after `<`; consecutive objects that span lines or sit adjacent in one record use `JSON OBJECTS`; `JSON ARRAY` is for one array document)
 - Writing a top-level JSON array (COLLECT wraps the array in an object field)
 - Auto-growing arrays on SET / ADD
-- xlsx
+- writing `.xls` / `.ods`, or appending to an existing workbook
 - A sidecar on `Record` (REXX/Python still see bytes)
 - `$["odd key"]` and non-identifier field names in `$` refs (CSV headers that are not identifiers need a later syntax)
 

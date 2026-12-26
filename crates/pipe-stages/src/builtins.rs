@@ -2335,6 +2335,12 @@ pub fn sqlite(args: Vec<String>) -> Box<dyn FnOnce(&mut StageCtx)> {
     crate::sqlite_stage::sqlite(args)
 }
 
+/// EXCEL — portable stage. Reads or writes a workbook as JSON object records.
+#[cfg(feature = "excel")]
+pub fn excel(args: Vec<String>) -> Box<dyn FnOnce(&mut StageCtx)> {
+    crate::excel_stage::excel(args)
+}
+
 /// Test helper: pin DELAY's local time-since-midnight.
 pub use crate::delay::{set_test_civil_now_since_midnight, with_civil_now_since_midnight};
 /// Test helper: empty the process-wide INSTORE table.

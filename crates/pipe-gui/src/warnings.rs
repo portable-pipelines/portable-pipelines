@@ -70,7 +70,7 @@ pub fn collect_about(parsed: &ParsedPipeline) -> PipelineAbout {
                     reads.push(f);
                 }
             }
-            "PARQUET" | "ARROW" | "SQLITE" => {
+            "PARQUET" | "ARROW" | "SQLITE" | "EXCEL" => {
                 let write = st
                     .args
                     .first()
@@ -158,7 +158,9 @@ pub fn side_effect_note(verb: &str) -> Option<&'static str> {
     match verb.to_ascii_uppercase().as_str() {
         ">" | ">>" => Some("writes a host file"),
         "<" => Some("reads a host file"),
-        "PARQUET" | "ARROW" | "SQLITE" => Some("reads or writes a host file depending on WRITE"),
+        "PARQUET" | "ARROW" | "SQLITE" | "EXCEL" => {
+            Some("reads or writes a host file depending on WRITE")
+        }
         "DISK" | "FILEFAST" | "DISKFAST" | "FILEUPDATE" | "FILEAPPEND" => {
             Some("reads or writes a host file depending on position")
         }
@@ -238,7 +240,7 @@ fn stage_may_write(stage: &ParsedStage) -> bool {
             | "COMMAND"
             | "PIPECMD"
     ) || is_language_stage_verb(&stage.verb)
-        || ((v == "PARQUET" || v == "ARROW" || v == "SQLITE")
+        || ((v == "PARQUET" || v == "ARROW" || v == "SQLITE" || v == "EXCEL")
             && stage
                 .args
                 .first()
@@ -308,6 +310,26 @@ mod tests {
                 .unwrap();
         let about = collect_about(&parsed);
         assert_eq!(about.writes, vec!["out.db".to_string()]);
+        let topo = inspect_topology(&parsed);
+        let notes = collect_warnings(&parsed, &topo, &StageRegistry::default());
+        assert!(
+            notes
+                .iter()
+                .any(|n| n.contains("reads or writes a host file")),
+            "{notes:?}"
+        );
+        assert!(
+            notes.iter().any(|n| n.contains("Run is required")),
+            "{notes:?}"
+        );
+    }
+
+    #[test]
+    fn excel_write_is_a_host_file_write() {
+        let parsed =
+            parse_pipeline(r#"literal {"customer":"Ann"} | excel write out.xlsx | hole"#).unwrap();
+        let about = collect_about(&parsed);
+        assert_eq!(about.writes, vec!["out.xlsx".to_string()]);
         let topo = inspect_topology(&parsed);
         let notes = collect_warnings(&parsed, &topo, &StageRegistry::default());
         assert!(

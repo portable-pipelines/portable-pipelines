@@ -1941,6 +1941,19 @@ const CATALOG: &[StageCatalogEntry] = &[
         NONE,
         NONE,
     ),
+    #[cfg(feature = "excel")]
+    entry(
+        "EXCEL",
+        PaletteGroup::DeviceDrivers,
+        0,
+        Some(1),
+        0,
+        Some(1),
+        "EXCEL path [SHEET sheet] [RANGE A1:Z99] [NOHEADERS] | EXCEL WRITE path [SHEET name]",
+        "Reads a workbook sheet as JSON object records, or WRITE JSON object records to an .xlsx file. The reader must be first. SHEET is an exact name or a 1-based index; the first sheet is the default. RANGE limits the cells. The first row is the header unless NOHEADERS, which names columns col1, col2, and so on. WRITE must not be first; it copies records through when its output is connected. Sheet1 is the default sheet name on WRITE.",
+        NONE,
+        NONE,
+    ),
     entry(
         "JSON",
         PaletteGroup::FiltersAndReformatting,
@@ -2224,6 +2237,26 @@ mod tests {
         let help = e.help.to_ascii_lowercase();
         assert!(help.contains("write"));
         assert!(help.contains("read-only"));
+        assert!(!help.contains("lane"));
+        assert!(!help.contains("debugger"));
+    }
+
+    #[cfg(feature = "excel")]
+    #[test]
+    fn excel_is_device_driver_with_reader_and_writer() {
+        let e = catalog_entry("EXCEL").unwrap();
+        assert_eq!(e.group, PaletteGroup::DeviceDrivers);
+        assert_eq!(e.inputs.min, 0);
+        assert_eq!(e.inputs.max, Some(1));
+        assert_eq!(e.outputs.min, 0);
+        assert_eq!(e.outputs.max, Some(1));
+        assert!(e.syntax.contains("SHEET"));
+        assert!(e.syntax.contains("RANGE"));
+        assert!(e.syntax.contains("NOHEADERS"));
+        assert!(e.syntax.contains("WRITE"));
+        let help = e.help.to_ascii_lowercase();
+        assert!(help.contains("write"));
+        assert!(help.contains("col1"));
         assert!(!help.contains("lane"));
         assert!(!help.contains("debugger"));
     }

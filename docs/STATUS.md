@@ -25,7 +25,7 @@ The same marks are used in headings, summary tables, glance tables, and the deta
 | ✍️ | Writing your own | A REXX or Python program you write and name in the pipeline. |
 | 💡 | Ideas | A wish-list extension beyond the IBM catalog. Not a plan. |
 
-Of those 254 catalog entries, plus the z/VM 6.1 FILE* and CRC names, **128** built-in programs work here today (✅ and 🟡 together). That is the IBM catalog count (primary names, documented synonyms excluded). Ten more stages, [JSON](#s-json), [CSV](#s-csv), [HTTP](#s-http), [UNTAG](#s-untag), [HTMLDECODE](#s-htmldecode), [HTMLENCODE](#s-htmlencode), [HTMLTABLE](#s-htmltable), [PARQUET](#s-parquet), [ARROW](#s-arrow), and [SQLITE](#s-sqlite), sit beside that catalog. **137** programs that depend on CMS, z/VM, or other mainframe facilities are ⛔ not planned. Nested CALLPIPE now streams for live callers, with limits noted under [CALLPIPE](#rexx-commands).
+Of those 254 catalog entries, plus the z/VM 6.1 FILE* and CRC names, **128** built-in programs work here today (✅ and 🟡 together). That is the IBM catalog count (primary names, documented synonyms excluded). Eleven more stages, [JSON](#s-json), [CSV](#s-csv), [HTTP](#s-http), [UNTAG](#s-untag), [HTMLDECODE](#s-htmldecode), [HTMLENCODE](#s-htmlencode), [HTMLTABLE](#s-htmltable), [PARQUET](#s-parquet), [ARROW](#s-arrow), [SQLITE](#s-sqlite), and [EXCEL](#s-excel), sit beside that catalog. **137** programs that depend on CMS, z/VM, or other mainframe facilities are ⛔ not planned. Nested CALLPIPE now streams for live callers, with limits noted under [CALLPIPE](#rexx-commands).
 
 User-written REXX and Python stages sit beside that catalog; they are not extra IBM built-ins. REXX pipeline commands are counted separately: **23** are ✅ complete, **3** are 🟡 limited, and **0** are 📅 still to come.
 
@@ -36,7 +36,7 @@ User-written REXX and Python stages sit beside that catalog; they are not extra 
 | ✅ Works | part of the 128 | Behaves as the Author's Edition describes. |
 | 🟡 Works, with limits | part of the 128 | Present and useful. Each detailed row names what is still missing. |
 | ✅ and 🟡 together | **128** | IBM catalog primary names you can run today. |
-| Additional stages | **10** | [JSON](#s-json), [CSV](#s-csv), [HTTP](#s-http), [UNTAG](#s-untag), [HTMLDECODE](#s-htmldecode), [HTMLENCODE](#s-htmlencode), [HTMLTABLE](#s-htmltable), [PARQUET](#s-parquet), [ARROW](#s-arrow), and [SQLITE](#s-sqlite), beside the IBM catalog. |
+| Additional stages | **11** | [JSON](#s-json), [CSV](#s-csv), [HTTP](#s-http), [UNTAG](#s-untag), [HTMLDECODE](#s-htmldecode), [HTMLENCODE](#s-htmlencode), [HTMLTABLE](#s-htmltable), [PARQUET](#s-parquet), [ARROW](#s-arrow), [SQLITE](#s-sqlite), and [EXCEL](#s-excel), beside the IBM catalog. |
 | 📅 Planned | multi-stream Python | Coming. Nothing in that section runs today. |
 | ⛔ Not planned | **137** programs, shown as **16** families | Mainframe-only. This port will not implement them. |
 | ✍️ REXX pipeline commands | **23** ✅, **3** 🟡, **0** 📅 | Commands inside a REXX stage. Counted separately from the 254. |
@@ -109,7 +109,7 @@ Also planned: 📅 [multi-stream Python](#python-multistream). Streaming CALLPIP
 
 User-written programs: ✍️ [REXX stages](#rexx-stages), ✍️ [Python stages](#python-stages).
 
-Additional stages: [JSON](#s-json), [CSV](#s-csv), [HTTP](#s-http), [UNTAG](#s-untag), [HTMLDECODE](#s-htmldecode), [HTMLENCODE](#s-htmlencode), [HTMLTABLE](#s-htmltable), [PARQUET](#s-parquet), [ARROW](#s-arrow), [SQLITE](#s-sqlite).
+Additional stages: [JSON](#s-json), [CSV](#s-csv), [HTTP](#s-http), [UNTAG](#s-untag), [HTMLDECODE](#s-htmldecode), [HTMLENCODE](#s-htmlencode), [HTMLTABLE](#s-htmltable), [PARQUET](#s-parquet), [ARROW](#s-arrow), [SQLITE](#s-sqlite), [EXCEL](#s-excel).
 
 ⛔ Mainframe-only families (137 programs, not listed one by one):
 
@@ -484,6 +484,7 @@ A record may be one JSON object, so you can name a field instead of a column. Ar
 | <a id="s-parquet"></a>PARQUET | Reader: `parquet path [$column ...]`. Writer: `parquet write path` plus optional SNAPPY, ZSTD, GZIP, LZ4, or UNCOMPRESSED. | Reader must be first. A folder is every `*.parquet` part file, in sorted path order; Spark housekeeping is skipped, and Hive folders such as `region=East` fill `$region`. WRITE must not be first; it copies records through when its output is connected. SNAPPY is the default. Schema comes from the first non-null of each field. Integer and float in one field become float until the first row group is written. User page: [json-and-fields.md](json-and-fields.md). |
 | <a id="s-arrow"></a>ARROW | Reader: `arrow path [$column ...]`. Writer: `arrow write path` plus optional LZ4, ZSTD, UNCOMPRESSED, and STREAM. | Reader must be first. Auto-detects IPC file (`.arrow`, Feather v2 `.feather`) and IPC stream (`.arrows`). A folder is every `*.arrow`, `*.feather`, and `*.ipc` file, in sorted path order; housekeeping is skipped, and Hive folders such as `region=East` fill `$region`. WRITE must not be first; it copies records through when its output is connected. Uncompressed IPC file format is the default. Schema comes from the first non-null of each field. Integer and float in one field become float until the first batch is written. User page: [json-and-fields.md](json-and-fields.md). |
 | <a id="s-sqlite"></a>SQLITE | Reader: `sqlite path table` or `sqlite path /SELECT .../`. Writer: `sqlite write path table` plus optional APPEND or REPLACE. | Reader must be first and opens the file read-only, so a missing path does not create a `.db` file. A bare table name reads every row; a delimited string is SQL. WRITE must not be first; it copies records through when its output is connected. APPEND is the default; REPLACE drops and recreates the table. Schema comes from the first object's keys. Integer and float in one field become REAL. Booleans become INTEGER 0 or 1. Nested arrays and objects become TEXT. User page: [json-and-fields.md](json-and-fields.md). |
+| <a id="s-excel"></a>EXCEL | Reader: `excel path` plus optional SHEET, RANGE, and NOHEADERS. Writer: `excel write path` plus optional SHEET. | Reader must be first. SHEET is an exact worksheet name or a 1-based index; the first sheet is the default. RANGE is an A1 cell range. The first row of the sheet or range is the header unless NOHEADERS, which names columns `col1`, `col2`, and so on. Blank header cells become `colN`; duplicate headers keep the first name and suffix later ones `_2`, `_3`, and so on. Reads `.xlsx`, `.xls`, `.xlsb`, and `.ods`. WRITE must not be first; it copies records through when its output is connected and writes `.xlsx`. Sheet1 is the default sheet name. Column order is first-seen field order across incoming records. Nested objects and arrays become compact JSON strings. Empty cells and JSON null become blank. Excel error cells such as `#DIV/0!` become that string. User page: [json-and-fields.md](json-and-fields.md). |
 
 Stages such as SPEC, PICK, SORT, LOCATE, NLOCATE, CHANGE, COLLATE, and LOOKUP can use a `$field` such as `$qty`, or a path into nested objects and arrays, such as `$a.b` and `$books.0.title`. COLLATE and LOOKUP can still use column ranges. The rules for field paths, missing fields, and expressions are in [json-and-fields.md](json-and-fields.md).
 
@@ -518,7 +519,7 @@ Many of these can already be approximated today with a ✍️ Python stage: a sm
 
 ### Documents
 
-- **Excel workbooks.** Read and write `.xlsx` sheets as records (rows and columns).
+- **Excel workbooks.** `EXCEL` and `EXCEL WRITE` read and write JSON object records; they are in [Additional stages](#additional-stages). Still open: writing `.xls` / `.ods`, or appending to an existing workbook.
 - **PDF text extraction.** Pull text out of a PDF into records.
 - **HTML tables.** `HTMLTABLE` reads a table into records; `UNTAG`, `HTMLDECODE`, and `HTMLENCODE` are in [Additional stages](#additional-stages). Still open: write records as a simple HTML table.
 
