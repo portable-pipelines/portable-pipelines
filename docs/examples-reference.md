@@ -7028,6 +7028,22 @@ pipe "< examples/orders.csv | csv | gsheets write YOUR_SHEET_ID APPEND TOKEN ENV
 pipe "< examples/orders.csv | csv | gsheets write YOUR_SHEET_ID REPLACE KEYFILE keys/sheets.json | console"
 ```
 
+`LLM` sends a prompt to a language model. Ollama on this machine needs no
+key. Azure and OpenAI read a key from the environment. A live model writes
+its own text, so the harvest does not run these lines:
+
+```text
+pipe "llm ollama:llama3.2 /List five fictional customers with city and total/ json | console"
+```
+
+```text
+pipe "< examples/reviews.csv | csv | llm azure:my-deployment /Rate the sentiment of this review: {$review_text}/ into $sentiment | console"
+```
+
+```text
+pipe "llm openai:gpt-4o-mini /Say hello in one line/ key env OPENAI_API_KEY | console"
+```
+
 ## Harbor Street bakery: Excel, SQLite, Arrow, and Google Sheets
 
 The office at Harbor Street writes each day's sales into a workbook. The

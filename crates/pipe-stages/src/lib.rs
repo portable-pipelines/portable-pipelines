@@ -73,6 +73,8 @@ mod json_scan;
 mod json_stage;
 mod juxtapose;
 mod labels;
+#[cfg(feature = "llm")]
+mod llm_stage;
 mod lookup;
 mod merge;
 mod mime64;

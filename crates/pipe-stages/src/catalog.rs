@@ -81,6 +81,8 @@ const MASTER_UPD: &[(u32, &str)] = &[(0, "master"), (1, "log")];
 const FOUND_MISS: &[(u32, &str)] = &[(0, "ok"), (1, "other")];
 #[cfg(feature = "http")]
 const HTTP_OUT: &[(u32, &str)] = &[(0, "ok"), (1, "failed")];
+#[cfg(feature = "llm")]
+const LLM_OUT: &[(u32, &str)] = &[(0, "ok"), (1, "failed")];
 const THREE_OUT: &[(u32, &str)] = &[(0, "first"), (1, "second"), (2, "third")];
 const TABLE_IN: &[(u32, &str)] = &[(0, "primary"), (1, "other")];
 
@@ -1902,6 +1904,19 @@ const CATALOG: &[StageCatalogEntry] = &[
         NONE,
         HTTP_OUT,
     ),
+    #[cfg(feature = "llm")]
+    entry(
+        "LLM",
+        PaletteGroup::DeviceDrivers,
+        0,
+        Some(1),
+        1,
+        Some(2),
+        "LLM provider:model dstring [JSON] [INTO $field] [SYSTEM dstring] [KEY ENV variable | TOKEN ENV variable] [ENDPOINT url] [TIMEOUT seconds] [RETRY n] [PARALLEL n] [LIMIT n]",
+        "Sends a prompt to a language model, or one prompt per input record. Successful replies go to the primary output. Failures go to the secondary output when it is connected. Opening a graph does not call a model.",
+        NONE,
+        LLM_OUT,
+    ),
     #[cfg(feature = "parquet")]
     entry(
         "PARQUET",
@@ -2201,6 +2216,26 @@ mod tests {
         assert_eq!(e.outputs.max, Some(2));
         assert_eq!(default_stream_word(e, true, 0), Some("ok"));
         assert_eq!(default_stream_word(e, true, 1), Some("failed"));
+    }
+
+    #[cfg(feature = "llm")]
+    #[test]
+    fn llm_is_device_driver_with_ok_failed() {
+        let e = catalog_entry("LLM").unwrap();
+        assert_eq!(e.group, PaletteGroup::DeviceDrivers);
+        assert_eq!(e.inputs.min, 0);
+        assert_eq!(e.inputs.max, Some(1));
+        assert_eq!(e.outputs.max, Some(2));
+        assert!(e.syntax.contains("provider:model"));
+        assert!(e.syntax.contains("KEY ENV"));
+        assert!(e.syntax.contains("ENDPOINT"));
+        assert_eq!(default_stream_word(e, true, 0), Some("ok"));
+        assert_eq!(default_stream_word(e, true, 1), Some("failed"));
+        let help = e.help.to_ascii_lowercase();
+        assert!(help.contains("language model"));
+        assert!(!help.contains("lane"));
+        assert!(!help.contains("debugger"));
+        assert!(!help.contains("ibm"));
     }
 
     #[cfg(feature = "parquet")]

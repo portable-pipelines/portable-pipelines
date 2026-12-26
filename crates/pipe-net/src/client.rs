@@ -1,11 +1,54 @@
 //! ureq 3 blocking client with rustls (ring) and the OS trust store.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ureq::tls::{RootCerts, TlsConfig};
 use ureq::Agent;
 
 use crate::secret::{Redactor, Secret};
+
+/// A cap on HTTP round-trips, including retries. Shared across worker threads.
+#[derive(Clone, Debug)]
+pub struct CallBudget {
+    used: Arc<AtomicU64>,
+    max: u64,
+}
+
+impl CallBudget {
+    pub fn new(max: u64) -> Self {
+        Self {
+            used: Arc::new(AtomicU64::new(0)),
+            max,
+        }
+    }
+
+    pub fn max(&self) -> u64 {
+        self.max
+    }
+
+    pub fn used(&self) -> u64 {
+        self.used.load(Ordering::SeqCst)
+    }
+
+    /// Reserve one call. `Err(max)` when the cap is already reached.
+    pub fn try_consume(&self) -> Result<(), u64> {
+        loop {
+            let n = self.used.load(Ordering::SeqCst);
+            if n >= self.max {
+                return Err(self.max);
+            }
+            if self
+                .used
+                .compare_exchange(n, n + 1, Ordering::SeqCst, Ordering::SeqCst)
+                .is_ok()
+            {
+                return Ok(());
+            }
+        }
+    }
+}
 
 /// HTTP methods the `http` stage accepts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,6 +96,9 @@ impl Method {
 pub enum HeaderValue {
     Literal(String),
     Env(Secret),
+    /// `Authorization: Bearer <value>`. If the value already starts with
+    /// `Bearer `, it is sent as-is. The raw key is redacted.
+    BearerEnv(Secret),
 }
 
 #[derive(Clone, Debug)]
@@ -220,6 +266,26 @@ fn resolve_headers(
                     });
                 }
             },
+            HeaderValue::BearerEnv(secret) => match secret.get() {
+                Ok(v) => {
+                    redactor.add(&v);
+                    if v.len() >= 7 && v[..7].eq_ignore_ascii_case("bearer ") {
+                        v
+                    } else {
+                        let prefixed = format!("Bearer {v}");
+                        redactor.add(&prefixed);
+                        prefixed
+                    }
+                }
+                Err(msg) => {
+                    return Err(HttpError {
+                        url: req.url.clone(),
+                        status: None,
+                        message: msg,
+                        timeout: false,
+                    });
+                }
+            },
         };
         out.push((h.name.clone(), value));
     }
@@ -368,6 +434,18 @@ pub fn send_with_retry(
     retry: u32,
     cancel: &std::sync::atomic::AtomicBool,
 ) -> Result<(HttpResponse, Redactor), HttpError> {
+    send_with_retry_budget(client, req, retry, cancel, None)
+}
+
+/// Like [`send_with_retry`], and each retry (not the first attempt) consumes
+/// one unit of `budget` when it is present.
+pub fn send_with_retry_budget(
+    client: &Client,
+    req: &HttpRequest,
+    retry: u32,
+    cancel: &std::sync::atomic::AtomicBool,
+    budget: Option<&CallBudget>,
+) -> Result<(HttpResponse, Redactor), HttpError> {
     use std::sync::atomic::Ordering;
     let mut last_transport: Option<HttpError> = None;
     for attempt in 0..=retry {
@@ -378,6 +456,21 @@ pub fn send_with_retry(
                 message: "request canceled".into(),
                 timeout: false,
             });
+        }
+        if attempt > 0 {
+            if let Some(budget) = budget {
+                if budget.try_consume().is_err() {
+                    return Err(HttpError {
+                        url: req.url.clone(),
+                        status: None,
+                        message: format!(
+                            "LIMIT {} reached; another model call would be needed",
+                            budget.max()
+                        ),
+                        timeout: false,
+                    });
+                }
+            }
         }
         match client.send(req) {
             Ok((resp, redactor)) => {
@@ -604,6 +697,33 @@ mod tests {
         assert_eq!(missing.0.status, 404);
         let (ok, _) = client.send(&get(&server.url("/json"))).unwrap();
         assert_eq!(ok.status, 200);
+    }
+
+    #[test]
+    fn call_budget_caps_retries() {
+        use crate::mock::{MockResponse, MockServer};
+        let hits = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let server = {
+            let hits = std::sync::Arc::clone(&hits);
+            MockServer::spawn(move |_, _| {
+                hits.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                MockResponse::status(503)
+            })
+        };
+        let budget = CallBudget::new(2);
+        budget.try_consume().unwrap();
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let err = send_with_retry_budget(
+            &client(),
+            &get(&server.url("/retry")),
+            5,
+            &cancel,
+            Some(&budget),
+        )
+        .unwrap_err();
+        assert!(err.message.contains("LIMIT"), "{}", err.message);
+        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 2);
+        assert_eq!(budget.used(), 2);
     }
 
     #[test]

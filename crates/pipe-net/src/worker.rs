@@ -7,7 +7,9 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use crate::client::{send_with_retry, Client, HttpError, HttpRequest, HttpResponse};
+use crate::client::{
+    send_with_retry_budget, CallBudget, Client, HttpError, HttpRequest, HttpResponse,
+};
 use crate::secret::Redactor;
 
 pub struct Job {
@@ -30,6 +32,17 @@ pub struct Worker {
 
 impl Worker {
     pub fn start(client: Client, parallel: usize, retry: u32) -> Self {
+        Self::start_with_budget(client, parallel, retry, None)
+    }
+
+    /// Like [`start`], and retries consume [`CallBudget`] (the caller counts
+    /// the first attempt of each job).
+    pub fn start_with_budget(
+        client: Client,
+        parallel: usize,
+        retry: u32,
+        budget: Option<CallBudget>,
+    ) -> Self {
         let parallel = parallel.max(1);
         let cancel = Arc::new(AtomicBool::new(false));
         let (job_tx, job_rx) = mpsc::channel::<Job>();
@@ -41,6 +54,7 @@ impl Worker {
             let tx = result_tx.clone();
             let cancel = Arc::clone(&cancel);
             let client = client.clone();
+            let budget = budget.clone();
             handles.push(thread::spawn(move || loop {
                 if cancel.load(Ordering::SeqCst) {
                     break;
@@ -56,8 +70,15 @@ impl Worker {
                 if cancel.load(Ordering::SeqCst) {
                     break;
                 }
-                let result = send_with_retry(&client, &job.request, retry, &cancel);
-                if tx.send(JobResult { seq: job.seq, result }).is_err() {
+                let result =
+                    send_with_retry_budget(&client, &job.request, retry, &cancel, budget.as_ref());
+                if tx
+                    .send(JobResult {
+                        seq: job.seq,
+                        result,
+                    })
+                    .is_err()
+                {
                     break;
                 }
             }));

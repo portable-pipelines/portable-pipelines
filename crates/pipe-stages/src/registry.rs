@@ -267,6 +267,8 @@ pub fn register_builtins(r: &mut StageRegistry) {
     r.register("CSV", |a| builtins::csv(a));
     #[cfg(feature = "http")]
     r.register("HTTP", |a| builtins::http(a));
+    #[cfg(feature = "llm")]
+    r.register("LLM", |a| builtins::llm(a));
     r.register("UNTAG", |a| builtins::untag(a));
     r.register("HTMLDECODE", |a| builtins::htmldecode(a));
     r.register("HTMLENCODE", |a| builtins::htmlencode(a));

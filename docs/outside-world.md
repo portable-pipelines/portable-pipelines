@@ -1,12 +1,13 @@
 # Talking to the outside world
 
-Some stages send records out of the machine and bring replies back. `HTTP` is
-the first of these. It makes a web request for a URL, or one request for each
-input record, and writes the reply as records the rest of the pipeline can
-read.
+Some stages send records out of the machine and bring replies back. `HTTP`
+makes a web request for a URL, or one request for each input record.
+`LLM` sends a prompt to a language model, or one prompt per input record.
+Both write the reply as records the rest of the pipeline can read.
 
-This page is the user reference for `HTTP`. How the worker thread and secrets
-are built is in [design/outside-world-stages.md](design/outside-world-stages.md).
+This page is the user reference for `HTTP` and `LLM`. How the worker thread
+and secrets are built is in
+[design/outside-world-stages.md](design/outside-world-stages.md).
 
 ## Running these examples in Command Prompt
 
@@ -24,6 +25,8 @@ you can use a slash in paths.
 
 Use `set VAR=value` to put a token in the environment before a command that
 reads it with `ENV`.
+
+## HTTP
 
 ## Syntax diagram
 
@@ -134,3 +137,154 @@ The walkthrough, two more pipes (states that lost people, and all fifty
 sorted to `states.csv`), and a compact table you can read without a
 network are in
 [examples/wikipedia-population/README.md](../examples/wikipedia-population/README.md).
+
+## LLM
+
+`LLM` asks a language model for a reply. As the first stage it makes one
+call. Later in a pipeline it makes one call per input record. The prompt
+is a delimited string, so a whole pipeline still fits in one double-quoted
+Command Prompt string.
+
+There is no cache in this version. Opening a graph in the GUI does not
+call a model. Step and Run do.
+
+### Syntax diagram
+
+```text
+LLM provider:model dstring
+    [JSON] [INTO $field]
+    [SYSTEM dstring]
+    [KEY ENV variable | TOKEN ENV variable]
+    [ENDPOINT url]
+    [TIMEOUT seconds] [RETRY n] [PARALLEL n] [LIMIT n]
+```
+
+### Providers
+
+The first operand is `provider:model`. The split is on the first colon, so
+an Ollama tag such as `llama3.2:latest` stays part of the model name.
+
+| Provider | Spelling | Default host | Key |
+|---|---|---|---|
+| OpenAI | `openai:<model>` | `https://api.openai.com/v1` | `OPENAI_API_KEY` |
+| Azure OpenAI | `azure:<deployment>` | `AZURE_OPENAI_ENDPOINT` plus `/openai/v1` (Azure OpenAI v1 API) | `AZURE_OPENAI_API_KEY` |
+| Ollama | `ollama:<model>` | `http://localhost:11434/v1` | none |
+
+All three use the OpenAI-compatible chat completions API. `ENDPOINT url`
+points at another OpenAI-compatible root, such as
+`http://127.0.0.1:11434/v1`. Requests go to `{url}/chat/completions`. If
+the url already ends with `/chat/completions`, it is used as-is.
+
+`KEY ENV variable` or `TOKEN ENV variable` names another environment
+variable for the key. A literal key on the command line is rejected. Key
+values never appear in messages, the trace, or the GUI Records pane.
+
+`set OPENAI_API_KEY=paste-the-key-here` before a command that reads it.
+Azure needs `AZURE_OPENAI_API_KEY` and `AZURE_OPENAI_ENDPOINT` (the
+resource root, for example `https://myres.openai.azure.com`). Ollama
+needs no key.
+
+### What the operands do
+
+The prompt is a delimited string (`/text/`). `{$field}` inside it is
+replaced by that field, including nested paths such as `$address.city`,
+following the field-path rules in [json-and-fields.md](json-and-fields.md).
+`{record}` inserts the whole record. If the prompt has no placeholder, the
+input record is appended after a newline.
+
+As the first stage, `LLM` makes one call and writes the reply as one
+record per line. With `json`, it asks for JSON and writes one record per
+JSON object: an array of objects, or a single object. A fenced JSON block
+is accepted.
+
+Later in a pipeline, the default is to write the reply in place of the
+input record, as one record. `into $field` keeps the original JSON object
+and adds the reply as that field. `json` asks for a JSON object and merges
+its fields into the input record (a later field with the same name
+replaces the earlier one). `json` plus `into $field` parses the reply as
+JSON and stores it in that field, rather than merging.
+
+`into $field` and `json` merge both need a JSON object on input. Plain
+text fails with a clear message: use `into $field` only on objects, or
+omit `json` to replace the record with the reply. `into $field` as the
+first stage fails, because there is no input record to keep.
+
+`system <delimited text>` adds a standing system instruction.
+
+The primary output gets successful replies. The secondary output gets one
+JSON record per failure, with `input`, `url`, `status`, and `error`.
+Request errors, refusals, content filtering, and invalid JSON when `json`
+was requested all go there. When the secondary output is not connected,
+the first failure fails the stage and names the stage position.
+
+`RETRY n` retries on connection errors, on 429 (and respects
+`Retry-After`), and on 5xx, with backoff. `TIMEOUT seconds` is per request
+(the default is 60). `PARALLEL n` runs up to n calls at once and still
+writes replies in input order. The default is one call at a time. In the
+GUI, stepping sends one request per step, and `PARALLEL` drops to 1 while
+stepping. Stop and cancellation are honoured; the dispatcher is not
+blocked.
+
+`LIMIT n` caps the number of model calls in one run, including retries.
+The default is 1000. If another call would be needed after that, the stage
+fails with a clear error rather than dropping records.
+
+### Five fictional customers as JSON objects
+
+This first-stage pipeline asks Ollama for JSON and prints one object per
+line. The model is running on this machine. The block below is a sample of
+the shape of the output; a live model writes its own customers.
+
+```text
+pipe "llm ollama:llama3.2 /List five fictional customers with city and total/ json | console"
+```
+
+```text
+{"customer":"Ann Hale","city":"Boston","total":128.5}
+{"customer":"Ben Okada","city":"Denver","total":64}
+{"customer":"Cam Ruiz","city":"Austin","total":210}
+{"customer":"Drew Patel","city":"Seattle","total":95.25}
+{"customer":"Eve Nwosu","city":"Chicago","total":176}
+```
+
+### Sentiment on each review in a CSV file
+
+`examples\reviews.csv` has the review text and a star rating:
+
+```text
+review_text,stars
+The marina office was helpful and the slip was clean,5
+The fuel dock ran out of diesel on Saturday,2
+```
+
+The pipeline reads those rows, asks Azure OpenAI for a short sentiment
+label, and keeps the original fields. `into $sentiment` adds the reply as
+a new field. The sentiments in that block are a sample of the shape of
+the output.
+
+```text
+set AZURE_OPENAI_API_KEY=paste-the-key-here
+set AZURE_OPENAI_ENDPOINT=https://myres.openai.azure.com
+pipe "< examples\reviews.csv | csv | llm azure:my-deployment /Rate the sentiment of this review: {$review_text}/ into $sentiment | console"
+```
+
+```text
+{"review_text":"The marina office was helpful and the slip was clean","stars":5,"sentiment":"positive"}
+{"review_text":"The fuel dock ran out of diesel on Saturday","stars":2,"sentiment":"negative"}
+```
+
+### Another OpenAI-compatible host
+
+`ENDPOINT` points `openai:` at a local server. `KEY ENV` reads the key
+when each request is sent.
+
+```text
+set OPENAI_API_KEY=paste-the-key-here
+pipe "llm openai:gpt-4o-mini /Say hello in one line/ key env OPENAI_API_KEY endpoint http://127.0.0.1:11434/v1 | console"
+```
+
+The GUI lists LLM under Device drivers, next to HTTP. It has one input and
+two outputs. Successful replies go to the primary output. Failures go to
+the secondary output when that connection is used. Drop it at the start of
+a graph to make one call, or after another stage to call once per record.
+Opening the graph does not call a model; Step and Run do.

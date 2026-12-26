@@ -9,8 +9,10 @@ publish.workspace = true
 rust-version.workspace = true
 
 [features]
-default = ["http", "parquet", "arrow", "sqlite", "excel", "gsheets"]
+default = ["http", "parquet", "arrow", "sqlite", "excel", "gsheets", "llm"]
 http = ["dep:pipe-net"]
+# OpenAI-compatible chat completions (OpenAI, Azure OpenAI, Ollama).
+llm = ["dep:pipe-net"]
 # Official parquet crate 59.3.x (MSRV 1.85). Codecs: snappy, gzip, lz4, zstd.
 # Brotli is omitted. 60.x is not used.
 parquet = ["dep:parquet", "dep:arrow-array", "dep:arrow-schema"]

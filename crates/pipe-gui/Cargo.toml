@@ -17,8 +17,9 @@ name = "pipe_gui"
 path = "src/lib.rs"
 
 [features]
-default = ["http", "parquet", "arrow", "sqlite", "excel", "gsheets"]
+default = ["http", "parquet", "arrow", "sqlite", "excel", "gsheets", "llm"]
 http = ["pipe-stages/http"]
+llm = ["pipe-stages/llm"]
 parquet = ["pipe-stages/parquet"]
 arrow = ["pipe-stages/arrow"]
 sqlite = ["pipe-stages/sqlite"]

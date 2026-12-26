@@ -2297,6 +2297,12 @@ pub fn http(args: Vec<String>) -> Box<dyn FnOnce(&mut StageCtx)> {
     crate::http_stage::http(args)
 }
 
+/// LLM — portable stage. One chat completion as the first stage, or one per input record.
+#[cfg(feature = "llm")]
+pub fn llm(args: Vec<String>) -> Box<dyn FnOnce(&mut StageCtx)> {
+    crate::llm_stage::llm(args)
+}
+
 /// UNTAG — remove HTML and XML tags from each record.
 pub fn untag(args: Vec<String>) -> Box<dyn FnOnce(&mut StageCtx)> {
     crate::html::untag(args)

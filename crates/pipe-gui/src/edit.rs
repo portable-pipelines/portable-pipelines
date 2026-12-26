@@ -888,6 +888,8 @@ mod tests {
         assert!(groups[0].1.iter().any(|e| e.name == "EXCEL"));
         #[cfg(feature = "gsheets")]
         assert!(groups[0].1.iter().any(|e| e.name == "GSHEETS"));
+        #[cfg(feature = "llm")]
+        assert!(groups[0].1.iter().any(|e| e.name == "LLM"));
         assert!(groups[1].1.iter().any(|e| e.name == "LOCATE"));
         assert!(groups[2].1.iter().any(|e| e.name == "UNTAG"));
         assert!(groups[2].1.iter().any(|e| e.name == "HTMLDECODE"));

@@ -24,6 +24,7 @@ Here is how the page is laid out, so you can jump to what you need:
 9. Using a field in SORT, LOCATE, CHANGE, COLLATE, and LOOKUP, then a longer
    walkthrough of nested documents (library branches that each hold a
    `books` array).
+10. Sending a field to a language model with `LLM`.
 
 Sample files live next to the binary in a clone:
 
@@ -44,6 +45,7 @@ Sample files live next to the binary in a clone:
 - [`examples/aisles.json`](../examples/aisles.json): library aisles keyed `"0"` and `"1"` (object keys, not an array)
 - [`examples/libs.jsonl`](../examples/libs.jsonl): three library branches, each with a nested `books` array (one JSON object per line)
 - [`examples/objects.json`](../examples/objects.json): twelve book titles as consecutive JSON objects, not wrapped in an array
+- [`examples/reviews.csv`](../examples/reviews.csv): two marina reviews (`review_text`, `stars`) for the `LLM` example
 
 Design notes for how the stages are built live in
 [`design/json-rows.md`](design/json-rows.md).
@@ -2043,6 +2045,37 @@ Run do.
 A bakery walkthrough that reads an Excel workbook, writes SQLite and
 Arrow, and shows the matching Google Sheets write is in
 [examples/sales-rollup/README.md](../examples/sales-rollup/README.md).
+
+---
+
+## Language models
+
+`LLM` can put a field into a prompt. The user page, including providers,
+keys, `json`, `into $field`, limits, and the GUI, is
+[outside-world.md](outside-world.md). This section is the `$field` shape.
+
+`examples\reviews.csv` has the review text and a star rating:
+
+```text
+review_text,stars
+The marina office was helpful and the slip was clean,5
+The fuel dock ran out of diesel on Saturday,2
+```
+
+`{$review_text}` in the prompt is that field. `into $sentiment` keeps the
+original object and adds the reply. The sentiments in the block are a
+sample of the shape of the output; a live model writes its own labels.
+
+```text
+set AZURE_OPENAI_API_KEY=paste-the-key-here
+set AZURE_OPENAI_ENDPOINT=https://myres.openai.azure.com
+pipe "< examples\reviews.csv | csv | llm azure:my-deployment /Rate the sentiment of this review: {$review_text}/ into $sentiment | console"
+```
+
+```text
+{"review_text":"The marina office was helpful and the slip was clean","stars":5,"sentiment":"positive"}
+{"review_text":"The fuel dock ran out of diesel on Saturday","stars":2,"sentiment":"negative"}
+```
 
 ---
 
