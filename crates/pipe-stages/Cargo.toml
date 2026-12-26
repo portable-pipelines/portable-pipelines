@@ -9,7 +9,7 @@ publish.workspace = true
 rust-version.workspace = true
 
 [features]
-default = ["http", "parquet", "arrow", "sqlite", "excel"]
+default = ["http", "parquet", "arrow", "sqlite", "excel", "gsheets"]
 http = ["dep:pipe-net"]
 # Official parquet crate 59.3.x (MSRV 1.85). Codecs: snappy, gzip, lz4, zstd.
 # Brotli is omitted. 60.x is not used.
@@ -21,6 +21,8 @@ sqlite = ["dep:rusqlite"]
 # Excel workbooks. Reader (calamine) and EXCEL WRITE (rust_xlsxwriter).
 # 0.35 / 0.96 keep MSRV 1.85; later calamine/rust_xlsxwriter need 1.88+.
 excel = ["dep:calamine", "dep:rust_xlsxwriter"]
+# Google Sheets reader and writer. JWT RS256 via the rsa crate (pure Rust, no OpenSSL).
+gsheets = ["dep:pipe-net", "dep:rsa"]
 
 [dependencies]
 pipe-core = { workspace = true }
@@ -49,6 +51,7 @@ arrow-ipc = { version = "~59.3", default-features = false, features = [
 rusqlite = { version = "0.32", optional = true, features = ["bundled"] }
 calamine = { version = "0.35", optional = true, features = ["dates"] }
 rust_xlsxwriter = { version = "0.96", optional = true }
+rsa = { version = "0.9", optional = true, features = ["sha2"] }
 
 [dev-dependencies]
 pipe-net = { workspace = true, features = ["mock-server"] }
