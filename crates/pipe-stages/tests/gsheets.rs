@@ -61,6 +61,7 @@ const GUARDED_ENV: &[&str] = &[
     "GOOGLE_APPLICATION_CREDENTIALS",
     "PIPE_GSHEETS_EXPORT_BASE",
     "PIPE_GSHEETS_API_BASE",
+    "PIPE_GSHEETS_TEST_TOKEN",
 ];
 
 impl EnvGuard {
@@ -102,12 +103,31 @@ fn try_spec_collect(spec: &str) -> Result<Vec<String>, String> {
     Ok(result)
 }
 
-fn run_spec_collect(spec: &str) -> Vec<String> {
-    try_spec_collect(spec).unwrap()
-}
-
 fn peer_disconnected(err: &str) -> bool {
     err.to_ascii_lowercase().contains("peer disconnected")
+}
+
+/// macOS CI sometimes drops the in-process mock (`Peer disconnected`).
+fn retry_mock<S, T>(make: impl Fn() -> S, mut body: impl FnMut(&S) -> Result<T, String>) -> T {
+    let mut last = String::new();
+    for _ in 0..8 {
+        let srv = make();
+        match body(&srv) {
+            Ok(v) => return v,
+            Err(e) if peer_disconnected(&e) => last = e,
+            Err(e) => panic!("{e}"),
+        }
+    }
+    panic!("{last}");
+}
+
+fn expect_err(spec: &str) -> Result<String, String> {
+    let err = err_of(spec);
+    if peer_disconnected(&err) {
+        Err(err)
+    } else {
+        Ok(err)
+    }
 }
 
 fn err_of(spec: &str) -> String {
@@ -286,143 +306,158 @@ fn registry_has_gsheets() {
 fn public_csv_orders() {
     let _lock = env_lock();
     let _env = EnvGuard::clear();
-    let srv = csv_server();
-    let url = target(&srv, "sheetid");
-    let out = run_spec_collect(&format!(
-        "gsheets {url} | spec $customer 1 / / next $amount next"
-    ));
-    assert_eq!(out, vec!["Ann 120", "Ben 80", "Cam 200"]);
+    retry_mock(csv_server, |srv| {
+        let url = target(srv, "sheetid");
+        let out = try_spec_collect(&format!(
+            "gsheets {url} | spec $customer 1 / / next $amount next"
+        ))?;
+        assert_eq!(out, vec!["Ann 120", "Ben 80", "Cam 200"]);
+        Ok(())
+    });
 }
 
 #[test]
 fn public_csv_sheet_range_noheaders() {
     let _lock = env_lock();
     let _env = EnvGuard::clear();
-    let srv = csv_server();
-    let url = target(&srv, "sheetid");
-    let west = run_spec_collect(&format!("gsheets {url} SHEET west | spec $customer 1"));
-    assert_eq!(west, vec!["Ben"]);
-    let ranged = run_spec_collect(&format!(
-        "gsheets {url} RANGE A1:B3 | spec $customer 1 / / next $amount next"
-    ));
-    assert_eq!(ranged, vec!["Ann 120", "Ben 80"]);
-    let headless = run_spec_collect(&format!(
-        "gsheets {url} RANGE A1:B3 NOHEADERS | spec $col1 1"
-    ));
-    assert_eq!(headless[0], "customer");
+    retry_mock(csv_server, |srv| {
+        let url = target(srv, "sheetid");
+        let west = try_spec_collect(&format!("gsheets {url} SHEET west | spec $customer 1"))?;
+        assert_eq!(west, vec!["Ben"]);
+        let ranged = try_spec_collect(&format!(
+            "gsheets {url} RANGE A1:B3 | spec $customer 1 / / next $amount next"
+        ))?;
+        assert_eq!(ranged, vec!["Ann 120", "Ben 80"]);
+        let headless = try_spec_collect(&format!(
+            "gsheets {url} RANGE A1:B3 NOHEADERS | spec $col1 1"
+        ))?;
+        assert_eq!(headless[0], "customer");
+        Ok(())
+    });
 }
 
 #[test]
 fn public_csv_gid_export() {
     let _lock = env_lock();
     let _env = EnvGuard::clear();
-    let srv = csv_server();
-    let url = target_gid(&srv, "sheetid", "77");
-    let out = run_spec_collect(&format!("gsheets {url} | spec $customer 1"));
-    assert_eq!(out, vec!["Ben"]);
-    let log = srv.log();
-    assert!(
-        log.iter()
-            .any(|r| r.path.contains("/export") && r.path.contains("gid=77")),
-        "{:?}",
-        log.iter().map(|r| r.path.clone()).collect::<Vec<_>>()
-    );
+    retry_mock(csv_server, |srv| {
+        let url = target_gid(srv, "sheetid", "77");
+        let out = try_spec_collect(&format!("gsheets {url} | spec $customer 1"))?;
+        assert_eq!(out, vec!["Ben"]);
+        let log = srv.log();
+        assert!(
+            log.iter()
+                .any(|r| r.path.contains("/export") && r.path.contains("gid=77")),
+            "{:?}",
+            log.iter().map(|r| r.path.clone()).collect::<Vec<_>>()
+        );
+        Ok(())
+    });
 }
 
 #[test]
 fn public_html_signin_is_a_clear_error() {
     let _lock = env_lock();
     let _env = EnvGuard::clear();
-    let srv = csv_server();
-    let url = target(&srv, "signin");
-    let err = err_of(&format!("gsheets {url} | hole"));
-    assert!(
-        err.to_ascii_lowercase().contains("publicly readable"),
-        "{err}"
-    );
-    assert!(err.contains("Anyone with the link"), "{err}");
+    retry_mock(csv_server, |srv| {
+        let url = target(srv, "signin");
+        let err = expect_err(&format!("gsheets {url} | hole"))?;
+        assert!(
+            err.to_ascii_lowercase().contains("publicly readable"),
+            "{err}"
+        );
+        assert!(err.contains("Anyone with the link"), "{err}");
+        Ok(())
+    });
 }
 
 #[test]
 fn blank_and_duplicate_headers() {
     let _lock = env_lock();
     let _env = EnvGuard::clear();
-    let srv = csv_server();
-    let url = target(&srv, "dup");
-    let out = run_spec_collect(&format!("gsheets {url}"));
-    let rows = json_rows(&out);
-    assert_eq!(rows[0]["qty"], 1);
-    assert_eq!(rows[0]["col2"], 2);
-    assert_eq!(rows[0]["qty_2"], 3);
+    retry_mock(csv_server, |srv| {
+        let url = target(srv, "dup");
+        let out = try_spec_collect(&format!("gsheets {url}"))?;
+        let rows = json_rows(&out);
+        assert_eq!(rows[0]["qty"], 1);
+        assert_eq!(rows[0]["col2"], 2);
+        assert_eq!(rows[0]["qty_2"], 3);
+        Ok(())
+    });
 }
 
 #[test]
 fn authenticated_api_read_types() {
     let _lock = env_lock();
     let _env = EnvGuard::clear();
-    let srv = api_server();
     std::env::set_var("PIPE_GSHEETS_TEST_TOKEN", "test-token");
-    let url = target(&srv, "types");
-    let out = run_spec_collect(&format!(
-        "gsheets {url} SHEET types TOKEN ENV PIPE_GSHEETS_TEST_TOKEN"
-    ));
-    std::env::remove_var("PIPE_GSHEETS_TEST_TOKEN");
-    let rows = json_rows(&out);
-    assert_eq!(rows[0]["ok"], true);
-    assert_eq!(rows[0]["n"].as_f64(), Some(1.5));
-    assert_eq!(rows[0]["label"], "Ann");
-    assert_eq!(rows[0]["note"], Value::Null);
+    retry_mock(api_server, |srv| {
+        let url = target(srv, "types");
+        let out = try_spec_collect(&format!(
+            "gsheets {url} SHEET types TOKEN ENV PIPE_GSHEETS_TEST_TOKEN"
+        ))?;
+        let rows = json_rows(&out);
+        assert_eq!(rows[0]["ok"], true);
+        assert_eq!(rows[0]["n"].as_f64(), Some(1.5));
+        assert_eq!(rows[0]["label"], "Ann");
+        assert_eq!(rows[0]["note"], Value::Null);
+        Ok(())
+    });
 }
 
 #[test]
 fn authenticated_sheet_and_range() {
     let _lock = env_lock();
     let _env = EnvGuard::clear();
-    let srv = api_server();
     std::env::set_var("PIPE_GSHEETS_TEST_TOKEN", "test-token");
-    let url = target(&srv, "sheetid");
-    let out = run_spec_collect(&format!(
-        "gsheets {url} SHEET west TOKEN ENV PIPE_GSHEETS_TEST_TOKEN | spec $customer 1"
-    ));
-    std::env::remove_var("PIPE_GSHEETS_TEST_TOKEN");
-    assert_eq!(out, vec!["Ben"]);
+    retry_mock(api_server, |srv| {
+        let url = target(srv, "sheetid");
+        let out = try_spec_collect(&format!(
+            "gsheets {url} SHEET west TOKEN ENV PIPE_GSHEETS_TEST_TOKEN | spec $customer 1"
+        ))?;
+        assert_eq!(out, vec!["Ben"]);
+        Ok(())
+    });
 }
 
 #[test]
 fn public_csv_bare_id_uses_export_base() {
     let _lock = env_lock();
     let _env = EnvGuard::clear();
-    let srv = csv_server();
-    let base = srv.url("").trim_end_matches('/').to_string();
-    std::env::set_var("PIPE_GSHEETS_EXPORT_BASE", &base);
-    let out = run_spec_collect("gsheets sheetid | spec $customer 1");
-    assert_eq!(out, vec!["Ann", "Ben", "Cam"]);
+    retry_mock(csv_server, |srv| {
+        let base = srv.url("").trim_end_matches('/').to_string();
+        std::env::set_var("PIPE_GSHEETS_EXPORT_BASE", &base);
+        try_spec_collect("gsheets sheetid | spec $customer 1").map(|out| {
+            assert_eq!(out, vec!["Ann", "Ben", "Cam"]);
+        })
+    });
 }
 
 #[test]
 fn authenticated_range_and_noheaders() {
     let _lock = env_lock();
     let _env = EnvGuard::clear();
-    let srv = api_server();
     std::env::set_var("PIPE_GSHEETS_TEST_TOKEN", "test-token");
-    let url = target(&srv, "sheetid");
-    let ranged = run_spec_collect(&format!(
-        "gsheets {url} RANGE A1:B3 TOKEN ENV PIPE_GSHEETS_TEST_TOKEN | spec $customer 1"
-    ));
-    assert_eq!(ranged, vec!["Ann", "Ben", "Cam"]);
-    let log = srv.log();
-    assert!(
-        log.iter()
-            .any(|r| r.path.contains("A1") && r.path.contains("B3")),
-        "{:?}",
-        log.iter().map(|r| r.path.clone()).collect::<Vec<_>>()
-    );
-    let headless = run_spec_collect(&format!(
-        "gsheets {url} NOHEADERS TOKEN ENV PIPE_GSHEETS_TEST_TOKEN"
-    ));
-    std::env::remove_var("PIPE_GSHEETS_TEST_TOKEN");
-    let rows = json_rows(&headless);
-    assert_eq!(rows[0]["col1"], "customer");
+    retry_mock(api_server, |srv| {
+        let url = target(srv, "sheetid");
+        let ranged = try_spec_collect(&format!(
+            "gsheets {url} RANGE A1:B3 TOKEN ENV PIPE_GSHEETS_TEST_TOKEN | spec $customer 1"
+        ))?;
+        assert_eq!(ranged, vec!["Ann", "Ben", "Cam"]);
+        let log = srv.log();
+        assert!(
+            log.iter()
+                .any(|r| r.path.contains("A1") && r.path.contains("B3")),
+            "{:?}",
+            log.iter().map(|r| r.path.clone()).collect::<Vec<_>>()
+        );
+        let headless = try_spec_collect(&format!(
+            "gsheets {url} NOHEADERS TOKEN ENV PIPE_GSHEETS_TEST_TOKEN"
+        ))?;
+        let rows = json_rows(&headless);
+        assert_eq!(rows[0]["col1"], "customer");
+        Ok(())
+    });
 }
 
 #[test]
@@ -430,44 +465,30 @@ fn write_replace_and_passthrough() {
     let _lock = env_lock();
     let _env = EnvGuard::clear();
     std::env::set_var("PIPE_GSHEETS_TEST_TOKEN", "test-token");
-    // macOS CI sometimes drops the mock on the second request (Peer disconnected).
-    let mut last = String::new();
-    for _ in 0..5 {
-        let srv = api_server();
-        let url = target(&srv, "sheetid");
-        match run_write(
+    retry_mock(api_server, |srv| {
+        let url = target(srv, "sheetid");
+        let copied = run_write(
             &[
                 r#"{"customer":"Ann","amount":120}"#,
                 r#"{"customer":"Ben","region":"West","amount":80}"#,
             ],
             &url,
             &["TOKEN", "ENV", "PIPE_GSHEETS_TEST_TOKEN"],
-        ) {
-            Ok(copied) => {
-                assert_eq!(copied.len(), 2);
-                let log = srv.log();
-                assert!(log
-                    .iter()
-                    .any(|r| r.method == "POST" && r.path.contains(":clear")));
-                let put = log.iter().find(|r| r.method == "PUT").expect("PUT values");
-                let body: Value = serde_json::from_slice(&put.body).unwrap();
-                let values = body["values"].as_array().unwrap();
-                assert_eq!(values[0], json_array(&["customer", "amount", "region"]));
-                assert_eq!(values[1][0], "Ann");
-                assert_eq!(values[1][1], 120);
-                assert_eq!(values[2][2], "West");
-                std::env::remove_var("PIPE_GSHEETS_TEST_TOKEN");
-                return;
-            }
-            Err(e) if peer_disconnected(&e) => last = e,
-            Err(e) => {
-                std::env::remove_var("PIPE_GSHEETS_TEST_TOKEN");
-                panic!("{e}");
-            }
-        }
-    }
-    std::env::remove_var("PIPE_GSHEETS_TEST_TOKEN");
-    panic!("{last}");
+        )?;
+        assert_eq!(copied.len(), 2);
+        let log = srv.log();
+        assert!(log
+            .iter()
+            .any(|r| r.method == "POST" && r.path.contains(":clear")));
+        let put = log.iter().find(|r| r.method == "PUT").expect("PUT values");
+        let body: Value = serde_json::from_slice(&put.body).unwrap();
+        let values = body["values"].as_array().unwrap();
+        assert_eq!(values[0], json_array(&["customer", "amount", "region"]));
+        assert_eq!(values[1][0], "Ann");
+        assert_eq!(values[1][1], 120);
+        assert_eq!(values[2][2], "West");
+        Ok(())
+    });
 }
 
 fn json_array(cols: &[&str]) -> Value {
@@ -479,57 +500,45 @@ fn write_append_mixed_and_nested() {
     let _lock = env_lock();
     let _env = EnvGuard::clear();
     std::env::set_var("PIPE_GSHEETS_TEST_TOKEN", "test-token");
-    let mut last = String::new();
-    for _ in 0..5 {
-        let srv = api_server();
-        let url = target(&srv, "sheetid");
-        match run_write(
+    retry_mock(api_server, |srv| {
+        let url = target(srv, "sheetid");
+        run_write(
             &[r#"{"ok":true,"books":[{"title":"Dune","copies":3}],"note":null}"#],
             &url,
             &["APPEND", "TOKEN", "ENV", "PIPE_GSHEETS_TEST_TOKEN"],
-        ) {
-            Ok(_) => {
-                let log = srv.log();
-                assert!(log
-                    .iter()
-                    .any(|r| r.method == "GET" && r.path.contains("/values/")));
-                let append = log
-                    .iter()
-                    .find(|r| r.method == "POST" && r.path.contains(":append"))
-                    .expect("append");
-                assert!(append.path.contains("valueInputOption=RAW"));
-                assert!(append.path.contains("insertDataOption=INSERT_ROWS"));
-                let body: Value = serde_json::from_slice(&append.body).unwrap();
-                let row = &body["values"][0];
-                assert_eq!(row[0], true);
-                assert_eq!(row[1], r#"[{"title":"Dune","copies":3}]"#);
-                assert_eq!(row[2], "");
-                std::env::remove_var("PIPE_GSHEETS_TEST_TOKEN");
-                return;
-            }
-            Err(e) if peer_disconnected(&e) => last = e,
-            Err(e) => {
-                std::env::remove_var("PIPE_GSHEETS_TEST_TOKEN");
-                panic!("{e}");
-            }
-        }
-    }
-    std::env::remove_var("PIPE_GSHEETS_TEST_TOKEN");
-    panic!("{last}");
+        )?;
+        let log = srv.log();
+        assert!(log
+            .iter()
+            .any(|r| r.method == "GET" && r.path.contains("/values/")));
+        let append = log
+            .iter()
+            .find(|r| r.method == "POST" && r.path.contains(":append"))
+            .expect("append");
+        assert!(append.path.contains("valueInputOption=RAW"));
+        assert!(append.path.contains("insertDataOption=INSERT_ROWS"));
+        let body: Value = serde_json::from_slice(&append.body).unwrap();
+        let row = &body["values"][0];
+        assert_eq!(row[0], true);
+        assert_eq!(row[1], r#"[{"title":"Dune","copies":3}]"#);
+        assert_eq!(row[2], "");
+        Ok(())
+    });
 }
 
 #[test]
 fn write_empty_input_clears_on_replace() {
     let _lock = env_lock();
     let _env = EnvGuard::clear();
-    let srv = api_server();
     std::env::set_var("PIPE_GSHEETS_TEST_TOKEN", "test-token");
-    let url = target(&srv, "sheetid");
-    run_write(&[], &url, &["TOKEN", "ENV", "PIPE_GSHEETS_TEST_TOKEN"]).unwrap();
-    std::env::remove_var("PIPE_GSHEETS_TEST_TOKEN");
-    let log = srv.log();
-    assert!(log.iter().any(|r| r.path.contains(":clear")));
-    assert!(!log.iter().any(|r| r.method == "PUT"));
+    retry_mock(api_server, |srv| {
+        let url = target(srv, "sheetid");
+        run_write(&[], &url, &["TOKEN", "ENV", "PIPE_GSHEETS_TEST_TOKEN"])?;
+        let log = srv.log();
+        assert!(log.iter().any(|r| r.path.contains(":clear")));
+        assert!(!log.iter().any(|r| r.method == "PUT"));
+        Ok(())
+    });
 }
 
 #[test]
@@ -548,9 +557,7 @@ fn service_account_jwt_token_exchange() {
     let _lock = env_lock();
     let _env = EnvGuard::clear();
     let n = AtomicUsize::new(0);
-    let mut last = String::new();
-    for _ in 0..5 {
-        let srv = api_server();
+    retry_mock(api_server, |srv| {
         let path = std::env::temp_dir().join(format!(
             "portable-pipelines-gsheets-key-{}-{}.json",
             std::process::id(),
@@ -563,20 +570,15 @@ fn service_account_jwt_token_exchange() {
             "token_uri": token_uri,
         });
         std::fs::write(&path, serde_json::to_vec(&key).unwrap()).unwrap();
-        let url = target(&srv, "sheetid");
+        let url = target(srv, "sheetid");
         let out = match try_spec_collect(&format!(
             "gsheets {url} KEYFILE \"{}\" | spec $customer 1",
             path.display()
         )) {
             Ok(out) => out,
-            Err(e) if peer_disconnected(&e) => {
-                let _ = std::fs::remove_file(&path);
-                last = e;
-                continue;
-            }
             Err(e) => {
                 let _ = std::fs::remove_file(&path);
-                panic!("{e}");
+                return Err(e);
             }
         };
         let _ = std::fs::remove_file(&path);
@@ -605,9 +607,8 @@ fn service_account_jwt_token_exchange() {
             json.contains("https://www.googleapis.com/auth/spreadsheets"),
             "{json}"
         );
-        return;
-    }
-    panic!("{last}");
+        Ok(())
+    });
 }
 
 fn b64url_decode(s: &str) -> Vec<u8> {
@@ -659,56 +660,60 @@ fn write_must_not_be_first() {
 fn write_rejects_non_object() {
     let _lock = env_lock();
     let _env = EnvGuard::clear();
-    let srv = api_server();
     std::env::set_var("PIPE_GSHEETS_TEST_TOKEN", "test-token");
-    let url = target(&srv, "sheetid");
-    let err = err_of(&format!(
-        "literal hello | gsheets write {url} TOKEN ENV PIPE_GSHEETS_TEST_TOKEN | hole"
-    ));
-    std::env::remove_var("PIPE_GSHEETS_TEST_TOKEN");
-    assert!(err.contains("not a JSON object"), "{err}");
+    retry_mock(api_server, |srv| {
+        let url = target(srv, "sheetid");
+        let err = expect_err(&format!(
+            "literal hello | gsheets write {url} TOKEN ENV PIPE_GSHEETS_TEST_TOKEN | hole"
+        ))?;
+        assert!(err.contains("not a JSON object"), "{err}");
+        Ok(())
+    });
 }
 
 #[test]
 fn api_401_does_not_leak_token() {
     let _lock = env_lock();
     let _env = EnvGuard::clear();
-    let srv = api_server();
     std::env::set_var("PIPE_GSHEETS_TEST_TOKEN", "super-secret-token-xyz");
-    let url = target(&srv, "sheetid");
-    let err = err_of(&format!(
-        "gsheets {url} TOKEN ENV PIPE_GSHEETS_TEST_TOKEN | hole"
-    ));
-    std::env::remove_var("PIPE_GSHEETS_TEST_TOKEN");
-    assert!(err.contains("401"), "{err}");
-    assert!(!err.contains("super-secret-token-xyz"), "{err}");
+    retry_mock(api_server, |srv| {
+        let url = target(srv, "sheetid");
+        let err = expect_err(&format!(
+            "gsheets {url} TOKEN ENV PIPE_GSHEETS_TEST_TOKEN | hole"
+        ))?;
+        assert!(err.contains("401"), "{err}");
+        assert!(!err.contains("super-secret-token-xyz"), "{err}");
+        Ok(())
+    });
 }
 
 #[test]
 fn api_404() {
     let _lock = env_lock();
     let _env = EnvGuard::clear();
-    let srv = api_server();
     std::env::set_var("PIPE_GSHEETS_TEST_TOKEN", "test-token");
-    let url = target(&srv, "missing");
-    let err = err_of(&format!(
-        "gsheets {url} TOKEN ENV PIPE_GSHEETS_TEST_TOKEN | hole"
-    ));
-    std::env::remove_var("PIPE_GSHEETS_TEST_TOKEN");
-    assert!(err.contains("404"), "{err}");
+    retry_mock(api_server, |srv| {
+        let url = target(srv, "missing");
+        let err = expect_err(&format!(
+            "gsheets {url} TOKEN ENV PIPE_GSHEETS_TEST_TOKEN | hole"
+        ))?;
+        assert!(err.contains("404"), "{err}");
+        Ok(())
+    });
 }
 
 #[test]
 fn api_403() {
     let _lock = env_lock();
     let _env = EnvGuard::clear();
-    let srv = api_server();
     std::env::set_var("PIPE_GSHEETS_TEST_TOKEN", "test-token");
-    let url = target(&srv, "forbidden");
-    let err = err_of(&format!(
-        "gsheets {url} TOKEN ENV PIPE_GSHEETS_TEST_TOKEN | hole"
-    ));
-    std::env::remove_var("PIPE_GSHEETS_TEST_TOKEN");
-    assert!(err.contains("403"), "{err}");
-    assert!(!err.contains("test-token"), "{err}");
+    retry_mock(api_server, |srv| {
+        let url = target(srv, "forbidden");
+        let err = expect_err(&format!(
+            "gsheets {url} TOKEN ENV PIPE_GSHEETS_TEST_TOKEN | hole"
+        ))?;
+        assert!(err.contains("403"), "{err}");
+        assert!(!err.contains("test-token"), "{err}");
+        Ok(())
+    });
 }
