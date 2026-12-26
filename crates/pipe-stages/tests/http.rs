@@ -32,7 +32,13 @@ fn run_spec_collect(spec: &str) -> Vec<String> {
 }
 
 fn peer_disconnected(err: &str) -> bool {
-    err.to_ascii_lowercase().contains("peer disconnected")
+    let e = err.to_ascii_lowercase();
+    e.contains("peer disconnected")
+        || e.contains("forcibly closed")
+        || e.contains("connection reset")
+        || e.contains("connection abort")
+        || e.contains("os error 10054")
+        || e.contains("os error 10053")
 }
 
 fn emit(records: &[&str]) -> Box<dyn FnOnce(&mut StageCtx)> {

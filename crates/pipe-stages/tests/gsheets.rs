@@ -104,10 +104,17 @@ fn try_spec_collect(spec: &str) -> Result<Vec<String>, String> {
 }
 
 fn peer_disconnected(err: &str) -> bool {
-    err.to_ascii_lowercase().contains("peer disconnected")
+    let e = err.to_ascii_lowercase();
+    e.contains("peer disconnected")
+        || e.contains("forcibly closed")
+        || e.contains("connection reset")
+        || e.contains("connection abort")
+        || e.contains("os error 10054")
+        || e.contains("os error 10053")
 }
 
-/// macOS CI sometimes drops the in-process mock (`Peer disconnected`).
+/// CI sometimes drops the in-process mock (macOS: Peer disconnected;
+/// Windows: WSAECONNRESET 10054).
 fn retry_mock<S, T>(make: impl Fn() -> S, mut body: impl FnMut(&S) -> Result<T, String>) -> T {
     let mut last = String::new();
     for _ in 0..8 {
