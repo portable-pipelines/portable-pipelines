@@ -1915,6 +1915,19 @@ const CATALOG: &[StageCatalogEntry] = &[
         NONE,
         NONE,
     ),
+    #[cfg(feature = "arrow")]
+    entry(
+        "ARROW",
+        PaletteGroup::DeviceDrivers,
+        0,
+        Some(1),
+        0,
+        Some(1),
+        "ARROW path [$column ...] | ARROW WRITE path [LZ4|ZSTD|UNCOMPRESSED] [STREAM]",
+        "Reads an Arrow IPC file or stream, or a folder of part files, as JSON object records, or WRITE JSON object records to an Arrow IPC file or stream. The reader must be first. WRITE must not be first; it copies records through when its output is connected. Uncompressed IPC file format is the default.",
+        NONE,
+        NONE,
+    ),
     entry(
         "JSON",
         PaletteGroup::FiltersAndReformatting,
@@ -2162,6 +2175,22 @@ mod tests {
         assert_eq!(e.outputs.max, Some(1));
         assert!(e.syntax.contains("$column"));
         assert!(e.syntax.contains("WRITE"));
+        assert!(e.help.to_ascii_lowercase().contains("write"));
+        assert!(e.help.to_ascii_lowercase().contains("folder"));
+    }
+
+    #[cfg(feature = "arrow")]
+    #[test]
+    fn arrow_is_device_driver_with_reader_and_writer() {
+        let e = catalog_entry("ARROW").unwrap();
+        assert_eq!(e.group, PaletteGroup::DeviceDrivers);
+        assert_eq!(e.inputs.min, 0);
+        assert_eq!(e.inputs.max, Some(1));
+        assert_eq!(e.outputs.min, 0);
+        assert_eq!(e.outputs.max, Some(1));
+        assert!(e.syntax.contains("$column"));
+        assert!(e.syntax.contains("WRITE"));
+        assert!(e.syntax.contains("STREAM"));
         assert!(e.help.to_ascii_lowercase().contains("write"));
         assert!(e.help.to_ascii_lowercase().contains("folder"));
     }

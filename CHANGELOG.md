@@ -5,6 +5,25 @@ workspace version in `Cargo.toml`.
 
 ## [Unreleased]
 
+- **ARROW** reader and writer, behind the `arrow` cargo feature (on
+  by default, and included with `parquet` in `pipe-cli` and `pipe-gui`).
+  The reader is `arrow <path> [$column ...]`. It must be the first stage,
+  and it opens the path itself: one Arrow IPC file (`.arrow`, Feather v2
+  `.feather`) or IPC stream (`.arrows`), detected from the bytes, or a
+  folder of `*.arrow` / `*.feather` / `*.ipc` part files (Hive
+  partitions, skip `_SUCCESS` / `*.crc` / `_` / `.` names). Each row is
+  one compact JSON object, so `$field` paths work in SPEC, PICK, SORT,
+  LOOKUP, and the rest. An optional list of `$column` names selects
+  columns; a selected column that is missing is null. Value mapping
+  matches PARQUET. The writer is `arrow write <path>
+  [LZ4|ZSTD|UNCOMPRESSED] [STREAM]`. Uncompressed IPC file format is
+  the default. `STREAM` and a codec may appear in either order. It must
+  not be first, and it copies records through when its output is
+  connected, like `>`. Schema inference, numeric widening, extra keys,
+  and type-mismatch messages match `parquet write`. Official
+  `arrow-ipc` crate 59.3.x (lz4 and zstd; not 60.x). User page:
+  [docs/json-and-fields.md](docs/json-and-fields.md).
+
 ## [0.5.0] - 2026-12-03
 
 - **PARQUET** reader and writer, behind the `parquet` cargo feature (on

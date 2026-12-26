@@ -21,7 +21,7 @@ impl fmt::Display for StreamId {
 
 /// One pipeline record: zero or more bytes (IBM CMS Pipelines unit of transfer).
 ///
-/// Optional cached JSON object: PARQUET and other JSON writers may attach the
+/// Optional cached JSON object: PARQUET, ARROW, and other JSON writers may attach the
 /// `Value` they already built. `$field` lookups reuse it. Any constructor that
 /// sets new bytes starts with no cache, so a stage that rewrites the record
 /// cannot leave a stale object behind. Pass-through stages keep the `Arc`.

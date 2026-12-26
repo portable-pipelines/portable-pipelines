@@ -3,6 +3,14 @@
 mod abbrev;
 mod aggrc;
 mod all;
+#[cfg(any(feature = "parquet", feature = "arrow"))]
+mod arrow_infer;
+#[cfg(any(feature = "parquet", feature = "arrow"))]
+mod arrow_json;
+#[cfg(feature = "arrow")]
+mod arrow_stage;
+#[cfg(feature = "arrow")]
+mod arrow_write;
 mod beat;
 mod between;
 mod builtins;
@@ -70,6 +78,8 @@ mod parcel;
 mod parquet_stage;
 #[cfg(feature = "parquet")]
 mod parquet_write;
+#[cfg(any(feature = "parquet", feature = "arrow"))]
+mod part_files;
 mod pick;
 mod pipcmd;
 pub mod pipeline_cmd;

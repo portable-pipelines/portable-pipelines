@@ -248,6 +248,8 @@ dependencies = [
  "arrow-schema",
  "arrow-select",
  "flatbuffers",
+ "lz4_flex",
+ "zstd",
 ]
 
 [[package]]
@@ -2700,6 +2702,7 @@ name = "pipe-stages"
 version = "0.5.0"
 dependencies = [
  "arrow-array",
+ "arrow-ipc",
  "arrow-schema",
  "md-5",
  "parquet",

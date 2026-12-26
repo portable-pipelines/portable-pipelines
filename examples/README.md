@@ -41,6 +41,8 @@ pipe "literal one two three | split | instore reverse | outstore | console"
 pipe "< examples\orders.csv | csv | json add $total = $qty * $amount | pick $total > /100/ | spec $customer 1 / spent / next $total next | console"
 pipe "parquet examples\orders.parquet | json add $total = $qty * $amount | pick $total > /100/ | spec $customer 1 / spent / next $total next | console"
 pipe "< examples\orders.csv | csv | parquet write orders-out.parquet | console"
+pipe "arrow examples\orders.arrow | json add $total = $qty * $amount | pick $total > /100/ | spec $customer 1 / spent / next $total next | console"
+pipe "< examples\orders.csv | csv | arrow write orders-out.arrow | console"
 pipe "< examples\library.json | spec $books.0.title 1 | console"
 pipe "< examples\library.json | json split $books | spec $title 1 | console"
 pipe "< examples\libs.jsonl | pick $branch == /Harbor/ | json split $books | json collect $books | console"
@@ -70,6 +72,8 @@ Linux and macOS, from the folder that contains `pipe`:
 ./pipe '< examples/orders.csv | csv | json add $total = $qty * $amount | pick $total > /100/ | spec $customer 1 / spent / next $total next | console'
 ./pipe 'parquet examples/orders.parquet | json add $total = $qty * $amount | pick $total > /100/ | spec $customer 1 / spent / next $total next | console'
 ./pipe '< examples/orders.csv | csv | parquet write orders-out.parquet | console'
+./pipe 'arrow examples/orders.arrow | json add $total = $qty * $amount | pick $total > /100/ | spec $customer 1 / spent / next $total next | console'
+./pipe '< examples/orders.csv | csv | arrow write orders-out.arrow | console'
 ./pipe '< examples/library.json | spec $books.0.title 1 | console'
 ./pipe '< examples/library.json | json split $books | spec $title 1 | console'
 ./pipe '< examples/libs.jsonl | pick $branch == /Harbor/ | json split $books | json collect $books | console'
@@ -102,6 +106,7 @@ The JUXTAPOSE example shows how to add the owning USER to each MDISK line. STRFI
 - `json_rows.txt`: JSON and CSV (`$qty` field refs, array index, SPLIT, ARRAY, OBJECTS)
 - `orders.csv`: sample rows for the CSV example (`customer`, `amount`, `region`, `qty`)
 - `orders.parquet`: the same three sales rows as a Parquet file, for the `PARQUET` reader example. `parquet write` can rebuild a file like this from `orders.csv`. Spark writes a folder instead of one file; `tests/fixtures/orders-spark` is that CSV after `partitionBy("region")`, and `parquet` reads the folder directly.
+- `orders.arrow`: the same three sales rows as an Arrow IPC file, for the `ARROW` reader example. `arrow write` can rebuild a file like this from `orders.csv`.
 - `cities.csv`: city, latitude, and longitude for the `HTTP` example
 - `tickets.jsonl`: two help-desk tickets for the `HTTP` POST example
 - `page.html`: a tiny HTML snippet for `UNTAG` and `HTMLDECODE`

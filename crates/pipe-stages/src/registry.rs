@@ -273,4 +273,6 @@ pub fn register_builtins(r: &mut StageRegistry) {
     r.register("HTMLTABLE", |a| builtins::htmltable(a));
     #[cfg(feature = "parquet")]
     r.register("PARQUET", |a| builtins::parquet(a));
+    #[cfg(feature = "arrow")]
+    r.register("ARROW", |a| builtins::arrow(a));
 }
