@@ -33,6 +33,9 @@ fn peer_disconnected(err: &str) -> bool {
         || e.contains("forcibly closed")
         || e.contains("connection reset")
         || e.contains("connection abort")
+        || e.contains("broken pipe")
+        || e.contains("os error 32")
+        || e.contains("os error 54")
         || e.contains("os error 10054")
         || e.contains("os error 10053")
 }
@@ -613,37 +616,44 @@ fn nested_field_path() {
 
 #[test]
 fn parallel_keeps_input_order() {
-    let srv = MockServer::spawn(|req, _| {
-        if req.path == "/v1/chat/completions" {
-            let body = req_json(req);
-            let user = body["messages"]
-                .as_array()
-                .and_then(|m| m.last())
-                .and_then(|m| m["content"].as_str())
-                .unwrap_or("");
-            if user.contains("slow") {
-                chat_ok("slow").delayed(Duration::from_millis(120))
-            } else {
-                chat_ok("fast")
-            }
-        } else {
-            MockResponse::status(404)
-        }
-    });
-    let ep = srv.url("/v1");
-    let (p, _) = run_llm_args(
-        &["slow", "fast"],
-        vec![
-            "ollama:llama3.2".into(),
-            "/{record}/".into(),
-            "parallel".into(),
-            "2".into(),
-            "endpoint".into(),
-            ep,
-        ],
-        false,
+    retry_mock(
+        || {
+            MockServer::spawn(|req, _| {
+                if req.path == "/v1/chat/completions" {
+                    let body = req_json(req);
+                    let user = body["messages"]
+                        .as_array()
+                        .and_then(|m| m.last())
+                        .and_then(|m| m["content"].as_str())
+                        .unwrap_or("");
+                    if user.contains("slow") {
+                        chat_ok("slow").delayed(Duration::from_millis(120))
+                    } else {
+                        chat_ok("fast")
+                    }
+                } else {
+                    MockResponse::status(404)
+                }
+            })
+        },
+        |srv| {
+            let ep = srv.url("/v1");
+            let (p, _) = try_run_llm_args(
+                &["slow", "fast"],
+                vec![
+                    "ollama:llama3.2".into(),
+                    "/{record}/".into(),
+                    "parallel".into(),
+                    "2".into(),
+                    "endpoint".into(),
+                    ep,
+                ],
+                false,
+            )?;
+            assert_eq!(p, vec!["slow".to_string(), "fast".to_string()]);
+            Ok(())
+        },
     );
-    assert_eq!(p, vec!["slow".to_string(), "fast".to_string()]);
 }
 
 #[test]

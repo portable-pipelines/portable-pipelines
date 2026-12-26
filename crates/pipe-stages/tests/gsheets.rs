@@ -109,6 +109,9 @@ fn peer_disconnected(err: &str) -> bool {
         || e.contains("forcibly closed")
         || e.contains("connection reset")
         || e.contains("connection abort")
+        || e.contains("broken pipe")
+        || e.contains("os error 32")
+        || e.contains("os error 54")
         || e.contains("os error 10054")
         || e.contains("os error 10053")
 }

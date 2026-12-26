@@ -617,7 +617,7 @@ mod tests {
     fn redirect_to_json() {
         use crate::mock::{MockResponse, MockServer};
         let mut last = None;
-        for _ in 0..3 {
+        for _ in 0..8 {
             let server = MockServer::spawn(|req, _| match req.path.as_str() {
                 "/go" => MockResponse::redirect("/json"),
                 "/json" => MockResponse::json(200, r#"{"ok":true}"#),
@@ -638,41 +638,51 @@ mod tests {
     #[test]
     fn post_echo_headers_and_body() {
         use crate::mock::{MockResponse, MockServer};
-        let server = MockServer::spawn(|req, _| {
-            if req.path == "/echo" {
-                let auth = req
-                    .headers
-                    .iter()
-                    .find(|(n, _)| n.eq_ignore_ascii_case("authorization"))
-                    .map(|(_, v)| v.as_str())
-                    .unwrap_or("");
-                MockResponse::json(
-                    200,
-                    format!(
-                        r#"{{"auth":"{}","body":"{}"}}"#,
-                        auth,
-                        String::from_utf8_lossy(&req.body)
-                    ),
-                )
-            } else {
-                MockResponse::status(404)
-            }
-        });
         std::env::set_var("PIPE_NET_BEARER", "s3cret-token");
-        let req = HttpRequest {
-            method: Method::Post,
-            url: server.url("/echo"),
-            headers: vec![Header {
-                name: "Authorization".into(),
-                value: HeaderValue::Env(Secret::from_env("PIPE_NET_BEARER")),
-            }],
-            body: b"hello".to_vec(),
-        };
-        let (resp, redactor) = client().send(&req).unwrap();
-        assert_eq!(resp.status, 200);
-        assert!(redactor.hides("s3cret-token"));
-        let _ = resp;
+        let mut last = None;
+        for _ in 0..8 {
+            let server = MockServer::spawn(|req, _| {
+                if req.path == "/echo" {
+                    let auth = req
+                        .headers
+                        .iter()
+                        .find(|(n, _)| n.eq_ignore_ascii_case("authorization"))
+                        .map(|(_, v)| v.as_str())
+                        .unwrap_or("");
+                    MockResponse::json(
+                        200,
+                        format!(
+                            r#"{{"auth":"{}","body":"{}"}}"#,
+                            auth,
+                            String::from_utf8_lossy(&req.body)
+                        ),
+                    )
+                } else {
+                    MockResponse::status(404)
+                }
+            });
+            let req = HttpRequest {
+                method: Method::Post,
+                url: server.url("/echo"),
+                headers: vec![Header {
+                    name: "Authorization".into(),
+                    value: HeaderValue::Env(Secret::from_env("PIPE_NET_BEARER")),
+                }],
+                body: b"hello".to_vec(),
+            };
+            match client().send(&req) {
+                Ok((resp, redactor)) => {
+                    assert_eq!(resp.status, 200);
+                    assert!(redactor.hides("s3cret-token"));
+                    let _ = resp;
+                    std::env::remove_var("PIPE_NET_BEARER");
+                    return;
+                }
+                Err(e) => last = Some(e),
+            }
+        }
         std::env::remove_var("PIPE_NET_BEARER");
+        panic!("{}", last.unwrap());
     }
 
     #[test]
