@@ -10,7 +10,7 @@ User-facing reference (copy-and-paste examples, quoting, optional `$`): [`../jso
 
 A record may be one JSON object. Built-in stages that already take an input range can then name a field (`$qty`, `$user.city`, `$books.0.title`) instead of a column. Records that are not JSON stay ordinary bytes. SPEC writes plain text, so JSON is only on the path while a later stage still wants it.
 
-The same object shape is what CSV, PARQUET, ARROW, SQLITE, and EXCEL produce and consume, and what a later SQL reader or writer would produce and consume. JSON, CSV, PARQUET, ARROW, SQLITE, and EXCEL ship today.
+The same object shape is what CSV, PARQUET, ARROW, SQLITE, EXCEL, and GSHEETS produce and consume, and what a later SQL reader or writer would produce and consume. JSON, CSV, PARQUET, ARROW, SQLITE, EXCEL, and GSHEETS ship today.
 
 ## 2. Record model
 
@@ -157,6 +157,15 @@ EXCEL WRITE path [SHEET name]
 ```
 
 The reader opens a workbook and writes one JSON object per row. It must be first. SHEET is an exact worksheet name, or a 1-based index when that token is not also a sheet name. RANGE is an A1 cell range. The first row is the header unless NOHEADERS (`col1`, `col2`, …). The writer reads JSON objects and writes an `.xlsx` file. It must not be first. It copies records through when its output is connected. Sheet1 is the default. Column order is first-seen field order across incoming records. Nested arrays and objects become compact JSON strings.
+
+## 5e. GSHEETS stage
+
+```text
+GSHEETS url-or-id [SHEET sheet] [RANGE A1:Z99] [NOHEADERS] [TOKEN ENV variable] [KEYFILE path]
+GSHEETS WRITE url-or-id [SHEET sheet] [RANGE A1:Z99] [APPEND|REPLACE] [TOKEN ENV variable] [KEYFILE path]
+```
+
+The reader fetches a Google spreadsheet and writes one JSON object per row. It must be first. A public sheet (Anyone with the link can view) uses the CSV export and needs no credentials. TOKEN ENV or KEYFILE (or `GOOGLE_SHEETS_TOKEN` / `GOOGLE_APPLICATION_CREDENTIALS`) is required for a private sheet and for WRITE. Header handling matches EXCEL. Authenticated reads use Sheets API v4 `UNFORMATTED_VALUE`. The writer reads JSON objects and writes them with `valueInputOption=RAW`. REPLACE is the default. WRITE must not be first. It copies records through when its output is connected.
 
 ## 6. What this increment leaves out
 

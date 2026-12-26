@@ -1,0 +1,9 @@
+# GSHEETS operand and stage-position errors. No network.
+
+%% gsheets-must-be-first
+literal x | gsheets 1abcDEF | hole
+=> error: must be a first stage
+
+%% gsheets-write-must-not-be-first
+gsheets write 1abcDEF | hole
+=> error: must not be a first

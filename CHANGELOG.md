@@ -5,6 +5,31 @@ workspace version in `Cargo.toml`.
 
 ## [Unreleased]
 
+- **GSHEETS** reader and writer, behind the `gsheets` cargo feature
+  (on by default, and included with `http`, `parquet`, `arrow`,
+  `sqlite`, and `excel` in `pipe-cli` and `pipe-gui`). The reader is
+  `gsheets <url-or-id> [SHEET <sheet>] [RANGE <A1:Z99>] [NOHEADERS]
+  [TOKEN ENV <var>] [KEYFILE <path>]`. It must be the first stage. A
+  public sheet (Anyone with the link can view) is read through
+  Google's CSV export with no credentials. A URL `gid=` is honoured
+  on a public read when SHEET is omitted. Private reads and every
+  write need `TOKEN ENV`, `KEYFILE`, `GOOGLE_SHEETS_TOKEN`, or
+  `GOOGLE_APPLICATION_CREDENTIALS`. A service account JSON key is
+  signed with RS256 (pure Rust) and exchanged for a bearer token.
+  Literal tokens on the command line are rejected. Header handling
+  matches EXCEL. Authenticated reads use Sheets API v4
+  `UNFORMATTED_VALUE`. The writer is `gsheets write <url-or-id>
+  [SHEET <sheet>] [RANGE <A1:Z99>] [APPEND|REPLACE] [TOKEN ENV
+  <var>] [KEYFILE <path>]`. REPLACE is the default: it clears the
+  range, then writes a header row plus data with
+  `valueInputOption=RAW`. APPEND adds rows (`INSERT_ROWS`); an empty
+  range gets a header row first. Credentials are required. WRITE must
+  not be first, and it copies records through when its output is
+  connected, like `>`. Nested objects and arrays become compact JSON
+  strings. Missing keys and JSON null become blank cells. Tokens and
+  private keys never appear in errors. Tests use `pipe-net`'s mock
+  server. User page: [docs/json-and-fields.md](docs/json-and-fields.md).
+
 - **EXCEL** reader and writer, behind the `excel` cargo feature (on
   by default, and included with `parquet`, `arrow`, and `sqlite` in
   `pipe-cli` and `pipe-gui`). The reader is `excel <path> [SHEET

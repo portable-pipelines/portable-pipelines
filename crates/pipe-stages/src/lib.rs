@@ -51,6 +51,10 @@ mod gate;
 mod gather;
 mod getfiles;
 mod greg;
+#[cfg(feature = "gsheets")]
+mod gsheets_stage;
+#[cfg(feature = "gsheets")]
+mod gsheets_write;
 mod host_cmd;
 mod html;
 mod html_entities;
