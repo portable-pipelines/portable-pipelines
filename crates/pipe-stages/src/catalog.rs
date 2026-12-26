@@ -1954,6 +1954,19 @@ const CATALOG: &[StageCatalogEntry] = &[
         NONE,
         NONE,
     ),
+    #[cfg(feature = "gsheets")]
+    entry(
+        "GSHEETS",
+        PaletteGroup::DeviceDrivers,
+        0,
+        Some(1),
+        0,
+        Some(1),
+        "GSHEETS url-or-id [SHEET sheet] [RANGE A1:Z99] [NOHEADERS] [TOKEN ENV variable] [KEYFILE path] | GSHEETS WRITE url-or-id [SHEET sheet] [RANGE A1:Z99] [APPEND|REPLACE] [TOKEN ENV variable] [KEYFILE path]",
+        "Reads a Google spreadsheet as JSON object records, or WRITE JSON object records into a spreadsheet. The reader must be first. A public sheet needs no credentials. TOKEN ENV or KEYFILE is required to read a private sheet and to WRITE. REPLACE is the default on WRITE; APPEND adds rows. WRITE must not be first; it copies records through when its output is connected.",
+        NONE,
+        NONE,
+    ),
     entry(
         "JSON",
         PaletteGroup::FiltersAndReformatting,
@@ -2257,6 +2270,30 @@ mod tests {
         let help = e.help.to_ascii_lowercase();
         assert!(help.contains("write"));
         assert!(help.contains("col1"));
+        assert!(!help.contains("lane"));
+        assert!(!help.contains("debugger"));
+    }
+
+    #[cfg(feature = "gsheets")]
+    #[test]
+    fn gsheets_is_device_driver_with_reader_and_writer() {
+        let e = catalog_entry("GSHEETS").unwrap();
+        assert_eq!(e.group, PaletteGroup::DeviceDrivers);
+        assert_eq!(e.inputs.min, 0);
+        assert_eq!(e.inputs.max, Some(1));
+        assert_eq!(e.outputs.min, 0);
+        assert_eq!(e.outputs.max, Some(1));
+        assert!(e.syntax.contains("SHEET"));
+        assert!(e.syntax.contains("RANGE"));
+        assert!(e.syntax.contains("NOHEADERS"));
+        assert!(e.syntax.contains("WRITE"));
+        assert!(e.syntax.contains("APPEND"));
+        assert!(e.syntax.contains("REPLACE"));
+        assert!(e.syntax.contains("TOKEN ENV"));
+        assert!(e.syntax.contains("KEYFILE"));
+        let help = e.help.to_ascii_lowercase();
+        assert!(help.contains("write"));
+        assert!(help.contains("public"));
         assert!(!help.contains("lane"));
         assert!(!help.contains("debugger"));
     }

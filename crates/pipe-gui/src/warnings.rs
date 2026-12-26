@@ -85,6 +85,19 @@ pub fn collect_about(parsed: &ParsedPipeline) -> PipelineAbout {
                     reads.push(f);
                 }
             }
+            "GSHEETS" => {
+                let write = st
+                    .args
+                    .first()
+                    .is_some_and(|a| a.as_str().eq_ignore_ascii_case("write"));
+                if write {
+                    other.push("Writes to a Google spreadsheet when you Step or Run.".into());
+                } else {
+                    other.push(
+                        "Reads a Google spreadsheet over the network when you Step or Run.".into(),
+                    );
+                }
+            }
             ">" | ">>" => {
                 if let Some(f) = file {
                     writes.push(f);
@@ -161,6 +174,7 @@ pub fn side_effect_note(verb: &str) -> Option<&'static str> {
         "PARQUET" | "ARROW" | "SQLITE" | "EXCEL" => {
             Some("reads or writes a host file depending on WRITE")
         }
+        "GSHEETS" => Some("talks to Google Sheets over the network"),
         "DISK" | "FILEFAST" | "DISKFAST" | "FILEUPDATE" | "FILEAPPEND" => {
             Some("reads or writes a host file depending on position")
         }
@@ -245,6 +259,11 @@ fn stage_may_write(stage: &ParsedStage) -> bool {
                 .args
                 .first()
                 .is_some_and(|a| a.as_str().eq_ignore_ascii_case("write")))
+        || (v == "GSHEETS"
+            && stage
+                .args
+                .first()
+                .is_some_and(|a| a.as_str().eq_ignore_ascii_case("write")))
 }
 
 #[cfg(test)]
@@ -316,6 +335,29 @@ mod tests {
             notes
                 .iter()
                 .any(|n| n.contains("reads or writes a host file")),
+            "{notes:?}"
+        );
+        assert!(
+            notes.iter().any(|n| n.contains("Run is required")),
+            "{notes:?}"
+        );
+    }
+
+    #[test]
+    fn gsheets_write_is_a_network_write() {
+        let parsed =
+            parse_pipeline(r#"literal {"customer":"Ann"} | gsheets write 1abc | hole"#).unwrap();
+        let about = collect_about(&parsed);
+        assert!(
+            about.other.iter().any(|s| s.contains("Google spreadsheet")),
+            "{about:?}"
+        );
+        let topo = inspect_topology(&parsed);
+        let notes = collect_warnings(&parsed, &topo, &StageRegistry::default());
+        assert!(
+            notes
+                .iter()
+                .any(|n| n.contains("talks to Google Sheets over the network")),
             "{notes:?}"
         );
         assert!(

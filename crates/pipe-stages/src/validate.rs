@@ -62,6 +62,8 @@ pub fn check_stage_operands(verb: &str, raw: &str) -> Option<Result<(), String>>
         "SQLITE" => Some(crate::sqlite_stage::check_sqlite(&args)),
         #[cfg(feature = "excel")]
         "EXCEL" => Some(crate::excel_stage::check_excel(&args)),
+        #[cfg(feature = "gsheets")]
+        "GSHEETS" => Some(crate::gsheets_stage::check_gsheets(&args)),
         "UNTAG" => Some(crate::html::check_untag(&args)),
         "HTMLDECODE" => Some(crate::html::check_htmldecode(&args)),
         "HTMLENCODE" => Some(crate::html::check_htmlencode(&args)),
@@ -249,6 +251,31 @@ mod tests {
         err_contains("EXCEL", "write", "path");
         err_contains("EXCEL", "write out.xlsx SNAPPY", "unrecognized");
         err_contains("EXCEL", "write out.xlsx SHEET", "SHEET needs");
+    }
+
+    #[cfg(feature = "gsheets")]
+    #[test]
+    fn gsheets_operands() {
+        ok("GSHEETS", "1abcDEF");
+        ok(
+            "GSHEETS",
+            "https://docs.google.com/spreadsheets/d/1abcDEF/edit#gid=1",
+        );
+        ok("GSHEETS", "1abc SHEET orders RANGE A1:C10 NOHEADERS");
+        ok("gsheets", "1abc token env MY_TOKEN");
+        ok("GSHEETS", "1abc KEYFILE /tmp/key.json");
+        ok("GSHEETS", "write 1abc");
+        ok("GSHEETS", "WRITE 1abc SHEET orders APPEND");
+        ok("gsheets", "write 1abc replace token env MY_TOKEN");
+        err_contains("GSHEETS", "", "spreadsheet URL or ID is required");
+        err_contains("GSHEETS", "1abc extra", "unrecognized");
+        err_contains("GSHEETS", "1abc SHEET", "SHEET needs");
+        err_contains("GSHEETS", "1abc RANGE", "RANGE needs");
+        err_contains("GSHEETS", "1abc RANGE nope", "invalid RANGE");
+        err_contains("GSHEETS", "1abc TOKEN secret", "TOKEN ENV");
+        err_contains("GSHEETS", "write", "URL or ID");
+        err_contains("GSHEETS", "write 1abc SNAPPY", "unrecognized");
+        err_contains("GSHEETS", "write 1abc SHEET", "SHEET needs");
     }
 
     #[cfg(feature = "http")]

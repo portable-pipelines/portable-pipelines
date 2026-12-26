@@ -1,4 +1,4 @@
-# JSON rows, CSV, Parquet, Arrow, SQLite, and Excel
+# JSON rows, CSV, Parquet, Arrow, SQLite, Excel, and Google Sheets
 
 This page teaches you how to work with named fields in Portable Pipelines.
 When a record is a JSON object, you can pick a field by name, filter on it,
@@ -20,7 +20,8 @@ Here is how the page is laid out, so you can jump to what you need:
 5. Reading and writing an Arrow IPC file or stream.
 6. Reading and writing a SQLite file.
 7. Reading and writing an Excel workbook.
-8. Using a field in SORT, LOCATE, CHANGE, COLLATE, and LOOKUP, then a longer
+8. Reading and writing a Google spreadsheet.
+9. Using a field in SORT, LOCATE, CHANGE, COLLATE, and LOOKUP, then a longer
    walkthrough of nested documents (library branches that each hold a
    `books` array).
 
@@ -1862,6 +1863,182 @@ The GUI lists EXCEL under Device drivers, next to PARQUET, ARROW, and
 SQLITE. Drop it at the start of a graph to read a workbook, or after
 another stage and add `write` plus a path to write a file. It has one
 input and one output; the output connection is optional on WRITE.
+
+---
+
+## Google Sheets
+
+```text
+gsheets https://docs.google.com/spreadsheets/d/SPREADSHEET_ID/edit
+gsheets SPREADSHEET_ID SHEET orders
+gsheets SPREADSHEET_ID RANGE A1:D4
+gsheets SPREADSHEET_ID NOHEADERS
+gsheets SPREADSHEET_ID TOKEN ENV GOOGLE_SHEETS_TOKEN
+gsheets SPREADSHEET_ID KEYFILE C:\keys\sheets.json
+gsheets write SPREADSHEET_ID
+gsheets write SPREADSHEET_ID SHEET orders APPEND
+gsheets write SPREADSHEET_ID REPLACE TOKEN ENV GOOGLE_SHEETS_TOKEN
+```
+
+`GSHEETS` reads a Google spreadsheet and writes one JSON object record
+per row. It must be the first stage. After that, the same `$field`
+paths you use after `csv` work here: `$customer`, `$amount`, and
+`$books.0.title`.
+
+The first operand is a full spreadsheet URL or the bare spreadsheet
+ID. A URL such as
+`https://docs.google.com/spreadsheets/d/SPREADSHEET_ID/edit#gid=123456`
+supplies the ID. If that URL includes `gid=` and you do not also give
+`SHEET`, a public read uses that sheet.
+
+Give `SHEET` and a worksheet name to pick that sheet. Give `RANGE` and
+an A1 range such as `A1:D10` to read only those cells. A single cell
+such as `B2` is that cell alone. Dollar signs in `$A$1:$C$10` are
+allowed.
+
+The first row of the sheet, or of the range, supplies JSON field
+names. A blank header cell becomes `colN`, where N is the 1-based
+column in that sheet or range. If two header cells share a name, the
+first keeps it and later ones become `qty_2`, `qty_3`, and so on.
+`NOHEADERS` skips that and names every column `col1`, `col2`, `col3`,
+and so on.
+
+### Reading a public sheet
+
+A sheet that is shared with **Anyone with the link can view** needs no
+token and no key file. That setting is in Google Sheets' ordinary
+Share menu; it is not a special API option. The stage fetches Google's
+public CSV export and turns each data row into a JSON object. Empty
+cells become null. Numbers that look like CSV numbers become JSON
+numbers, the same way `csv` does.
+
+If the sheet is private, Google returns a sign-in page instead of
+CSV. The stage fails with a message that tells you to share the sheet
+with Anyone with the link, or to supply credentials.
+
+Replace `SPREADSHEET_ID` with the ID from your spreadsheet URL, then
+run this to see the objects. The block below is the same three sales
+rows as `examples\orders.csv`:
+
+```text
+pipe "gsheets SPREADSHEET_ID | console"
+```
+
+```text
+{"customer":"Ann","amount":120,"region":"East","qty":3}
+{"customer":"Ben","amount":80,"region":"West","qty":1}
+{"customer":"Cam","amount":200,"region":"East","qty":2}
+```
+
+The rest of the walkthrough is the same as CSV. This command keeps the
+rows whose line total is greater than 100:
+
+```text
+pipe "gsheets SPREADSHEET_ID | json add $total = $qty * $amount | pick $total > /100/ | spec $customer 1 / spent / next $total next | console"
+```
+
+```text
+Ann spent 360
+Cam spent 400
+```
+
+### Reading or writing a private sheet
+
+A private sheet, and every write, needs credentials. There are two
+ways. Do not put a token on the command line.
+
+**Bearer token.** `TOKEN ENV variable` reads the value when the
+request is sent. If you omit `TOKEN` and `KEYFILE`, the stage also
+looks at `GOOGLE_SHEETS_TOKEN`. Set the variable to an OAuth access
+token that can call the Google Sheets API. If the value does not
+already start with `Bearer `, the stage adds that prefix.
+
+```text
+set GOOGLE_SHEETS_TOKEN=paste-the-token-here
+pipe "gsheets SPREADSHEET_ID TOKEN ENV GOOGLE_SHEETS_TOKEN | console"
+```
+
+**Service account JSON key.** `KEYFILE` is a path to a Google service
+account key file. If you omit `TOKEN` and `KEYFILE`, the stage also
+looks at `GOOGLE_APPLICATION_CREDENTIALS`. The file must contain
+`client_email` and `private_key`. The stage signs a short-lived JWT
+and exchanges it for an access token. It never prints the key or the
+token.
+
+Share the spreadsheet with that service account's email in the
+ordinary Share menu, the same way you share with a person. The
+service account cannot see a private sheet until you do.
+
+With credentials, the reader uses Google Sheets API v4
+(`UNFORMATTED_VALUE`), so JSON numbers and booleans stay those types
+and empty cells become null.
+
+A missing spreadsheet, a 401 or 403 from Google, or an invalid RANGE
+fails the stage with a clear message. Tokens and private keys never
+appear in that message.
+
+### GSHEETS WRITE
+
+`gsheets write` reads JSON object records and writes them into a
+Google spreadsheet. It must not be the first stage. Credentials are
+required; without `TOKEN ENV`, `KEYFILE`, `GOOGLE_SHEETS_TOKEN`, or
+`GOOGLE_APPLICATION_CREDENTIALS` the stage fails before it talks to
+Google. When its primary output is connected, each record is copied
+through, the same way `>` copies through.
+
+`REPLACE` is the default. It clears the target range, then writes a
+header row plus the data rows. `APPEND` adds rows after the data that
+is already there. If the target range is empty, `APPEND` writes the
+header row too. If the range already has data, `APPEND` writes only
+data rows, in the column order of the incoming records. It does not
+reorder those columns to match headers that are already in the sheet.
+Use `REPLACE` when you want a matching header row. `APPEND` and
+`REPLACE` are accepted in any letter case.
+
+Writes use `valueInputOption=RAW`, so a string stays a string and is
+not turned into a formula. Numbers and booleans keep those types.
+
+Column order is the order keys first appear, across every incoming
+record. A later record that adds a field extends the row to the
+right. A later record that omits a field writes a blank cell. Nested
+arrays and objects become compact JSON strings. JSON null and a
+missing key are blank cells.
+
+An empty input stream still runs. `REPLACE` with no rows clears the
+target range and writes no header. `APPEND` with no rows does
+nothing.
+
+This command reads the sales CSV, writes the sheet, and prints the
+same JSON objects:
+
+```text
+pipe "< examples\orders.csv | csv | gsheets write SPREADSHEET_ID TOKEN ENV GOOGLE_SHEETS_TOKEN | console"
+```
+
+```text
+{"customer":"Ann","amount":120,"region":"East","qty":3}
+{"customer":"Ben","amount":80,"region":"West","qty":1}
+{"customer":"Cam","amount":200,"region":"East","qty":2}
+```
+
+Plain text is not a JSON object, so WRITE fails:
+
+```text
+pipe "< examples\notes.txt | gsheets write SPREADSHEET_ID TOKEN ENV GOOGLE_SHEETS_TOKEN | hole"
+```
+
+```text
+PIPE: GSHEETS WRITE: record is not a JSON object
+... Issued from stage 2 of pipeline 1
+... Running "gsheets write SPREADSHEET_ID TOKEN ENV GOOGLE_SHEETS_TOKEN"
+```
+
+The GUI lists GSHEETS under Device drivers, next to HTTP, PARQUET,
+ARROW, SQLITE, and EXCEL. Drop it at the start of a graph to read a
+spreadsheet, or after another stage and add `write` plus a URL or ID
+to write. It has one input and one output; the output connection is
+optional on WRITE. Opening the graph does not call Google; Step and
+Run do.
 
 ---
 

@@ -15,12 +15,11 @@ pub fn stage_args(verb: &str, raw: &str) -> Vec<StageArg> {
         | "DISKUPDATE" | "<" | ">" | ">>" => {
             file_operands(raw).into_iter().map(StageArg::Word).collect()
         }
-        "FILERAND" | "DISKRAND" | "FILESLOW" | "DISKSLOW" | "PARQUET" | "ARROW" | "EXCEL" => {
-            file_then_words(raw)
-                .into_iter()
-                .map(StageArg::Word)
-                .collect()
-        }
+        "FILERAND" | "DISKRAND" | "FILESLOW" | "DISKSLOW" | "PARQUET" | "ARROW" | "EXCEL"
+        | "GSHEETS" => file_then_words(raw)
+            .into_iter()
+            .map(StageArg::Word)
+            .collect(),
         "SQLITE" => sqlite_operands(raw),
         "COMMAND" => word_operands(raw).into_iter().map(StageArg::Word).collect(),
         // 1.1.11 p.337: `word [string]`. The remainder is the nested driver's
@@ -643,6 +642,35 @@ mod tests {
                 "/tmp/my file.xlsx".to_string(),
                 "sheet".to_string(),
                 "west".to_string()
+            ]
+        );
+        assert_eq!(
+            operands_for_stage(
+                "GSHEETS",
+                "https://docs.google.com/spreadsheets/d/1abcDEF/edit#gid=99 SHEET orders"
+            ),
+            vec![
+                "https://docs.google.com/spreadsheets/d/1abcDEF/edit#gid=99".to_string(),
+                "SHEET".to_string(),
+                "orders".to_string()
+            ]
+        );
+        assert_eq!(
+            operands_for_stage("GSHEETS", "1abc KEYFILE /tmp/key.json"),
+            vec![
+                "1abc".to_string(),
+                "KEYFILE".to_string(),
+                "/tmp/key.json".to_string()
+            ]
+        );
+        assert_eq!(
+            operands_for_stage("GSHEETS", "write 1abc KEYFILE /tmp/key.json APPEND"),
+            vec![
+                "write".to_string(),
+                "1abc".to_string(),
+                "KEYFILE".to_string(),
+                "/tmp/key.json".to_string(),
+                "APPEND".to_string()
             ]
         );
         assert_eq!(
