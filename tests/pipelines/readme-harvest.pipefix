@@ -2419,6 +2419,18 @@ skip: writes to Google Sheets; not an offline record assertion
 < examples/orders.csv | csv | gsheets write YOUR_SHEET_ID REPLACE KEYFILE keys/sheets.json | console
 skip: writes to Google Sheets; not an offline record assertion
 
+%% readme-llm-ollama-customers
+llm ollama:llama3.2 /List five fictional customers with city and total/ json | console
+skip: calls a language model; not an offline record assertion
+
+%% readme-llm-azure-reviews
+< examples/reviews.csv | csv | llm azure:my-deployment /Rate the sentiment of this review: {$review_text}/ into $sentiment | console
+skip: calls a language model; not an offline record assertion
+
+%% readme-llm-openai-hello
+llm openai:gpt-4o-mini /Say hello in one line/ key env OPENAI_API_KEY | console
+skip: calls a language model; not an offline record assertion
+
 %% readme-sales-rollup-excel
 excel examples/sales-rollup/sales.xlsx | console
 => {"sold_on":"2026-12-20","shop":"Harbor Street","pastry":"Almond croissant","aisle":"Case","qty":4,"unit_price":5} / {"sold_on":"2026-12-20","shop":"Harbor Street","pastry":"Rye loaf","aisle":"Shelf","qty":2,"unit_price":7} / {"sold_on":"2026-12-20","shop":"Quay Side","pastry":"Almond croissant","aisle":"Case","qty":12,"unit_price":5} / {"sold_on":"2026-12-20","shop":"Quay Side","pastry":"Lemon tart","aisle":"Case","qty":3,"unit_price":6} / {"sold_on":"2026-12-21","shop":"Harbor Street","pastry":"Rye loaf","aisle":"Shelf","qty":1,"unit_price":7} / {"sold_on":"2026-12-21","shop":"Quay Side","pastry":"Pecan bun","aisle":"Case","qty":8,"unit_price":4} / {"sold_on":"2026-12-21","shop":"Harbor Street","pastry":"Lemon tart","aisle":"Case","qty":6,"unit_price":6} / {"sold_on":"2026-12-21","shop":"Quay Side","pastry":"Rye loaf","aisle":"Shelf","qty":4,"unit_price":7}

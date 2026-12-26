@@ -3,12 +3,12 @@
 **Audience:** people extending Portable Pipelines with stages that call the
 network
 
-User-facing reference for `HTTP`: [`../outside-world.md`](../outside-world.md).
+User-facing reference for `HTTP` and `LLM`: [`../outside-world.md`](../outside-world.md).
 Listed under Additional stages in [`../STATUS.md`](../STATUS.md).
 
 This note covers the shared network layer and the rules every outside-world
-stage follows. `HTTP` is the first stage on that layer. `mcp` and `llm` will
-use the same client.
+stage follows. `HTTP` is the first stage on that layer. `LLM` uses the same
+client. `mcp` will too.
 
 ## Worker thread
 
@@ -57,14 +57,15 @@ GETFILES does for a missing file.
 | Flag | Default | What it includes |
 |---|---|---|
 | `http` | on | `pipe-net` and the `HTTP` stage, in `pipe-stages`, `pipe-cli`, and `pipe-gui` |
+| `llm` | on | the `LLM` stage, in `pipe-stages`, `pipe-cli`, and `pipe-gui` (uses `pipe-net`) |
 | `parquet` | on | the `PARQUET` reader and writer, in `pipe-stages`, `pipe-cli`, and `pipe-gui` |
 | `arrow` | on | the `ARROW` reader and writer, in `pipe-stages`, `pipe-cli`, and `pipe-gui` |
 | `sqlite` | on | the `SQLITE` reader and writer, in `pipe-stages`, `pipe-cli`, and `pipe-gui` |
 | `excel` | on | the `EXCEL` reader and writer, in `pipe-stages`, `pipe-cli`, and `pipe-gui` |
 | `gsheets` | on | the `GSHEETS` reader and writer, in `pipe-stages`, `pipe-cli`, and `pipe-gui` |
 
-Release archives and `pipe-gui` ship with `http`, `parquet`, `arrow`, `sqlite`, `excel`, and `gsheets` on. A build can
-leave them out with `--no-default-features`. `cargo build -p pipe-cli --no-default-features --features http` keeps HTTP and drops Parquet, Arrow, SQLite, Excel, and Google Sheets.
+Release archives and `pipe-gui` ship with `http`, `llm`, `parquet`, `arrow`, `sqlite`, `excel`, and `gsheets` on. A build can
+leave them out with `--no-default-features`. `cargo build -p pipe-cli --no-default-features --features http` keeps HTTP and drops LLM, Parquet, Arrow, SQLite, Excel, and Google Sheets.
 
 ## TLS
 

@@ -54,6 +54,8 @@ pub fn check_stage_operands(verb: &str, raw: &str) -> Option<Result<(), String>>
         name if FILE_VERBS.contains(&name) => Some(file_path(&args, name).map(|_| ())),
         #[cfg(feature = "http")]
         "HTTP" => Some(crate::http_stage::check_http(&args)),
+        #[cfg(feature = "llm")]
+        "LLM" => Some(crate::llm_stage::check_llm(&args)),
         #[cfg(feature = "parquet")]
         "PARQUET" => Some(crate::parquet_stage::check_parquet(&args)),
         #[cfg(feature = "arrow")]
@@ -298,6 +300,38 @@ mod tests {
             "ENV",
         );
         err_contains("HTTP", "auth azure", "AUTH AZURE");
+    }
+
+    #[cfg(feature = "llm")]
+    #[test]
+    fn llm_operands() {
+        ok("LLM", "ollama:llama3.2 /hello/");
+        ok("LLM", "openai:gpt-4o-mini /hi/ json");
+        ok(
+            "LLM",
+            "azure:my-deployment /Rate {$review_text}/ into $sentiment",
+        );
+        ok(
+            "llm",
+            "ollama:llama3.2:latest /hello/ system /Be brief/ parallel 2 limit 10",
+        );
+        ok(
+            "LLM",
+            "openai:gpt-4o-mini /hi/ key env MY_KEY endpoint http://127.0.0.1:11434/v1",
+        );
+        ok("LLM", "openai:gpt-4o-mini /hi/ token env MY_KEY");
+        err_contains("LLM", "", "provider:model");
+        err_contains("LLM", "ollama:llama3.2", "delimited prompt");
+        err_contains("LLM", "ollama:llama3.2 json", "delimited prompt");
+        err_contains("LLM", "acme:model /hi/", "unknown provider");
+        err_contains("LLM", "openai:gpt-4o-mini /hi/ key sk-secret", "KEY ENV");
+        err_contains(
+            "LLM",
+            "openai:gpt-4o-mini /hi/ token sk-secret",
+            "TOKEN ENV",
+        );
+        err_contains("LLM", "openai:gpt-4o-mini /hi/ into", "INTO requires");
+        err_contains("LLM", "openai:gpt-4o-mini /hi/ limit 0", "positive");
     }
 
     #[test]

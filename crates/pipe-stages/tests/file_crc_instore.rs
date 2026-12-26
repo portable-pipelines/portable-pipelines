@@ -529,6 +529,7 @@ fn new_verbs_are_registered() {
         "SQLITE",
         "EXCEL",
         "GSHEETS",
+        "LLM",
     ];
     let primaries: Vec<_> = names
         .iter()
@@ -558,4 +559,6 @@ fn new_verbs_are_registered() {
     assert!(reg.contains("EXCEL"));
     #[cfg(feature = "gsheets")]
     assert!(reg.contains("GSHEETS"));
+    #[cfg(feature = "llm")]
+    assert!(reg.contains("LLM"));
 }

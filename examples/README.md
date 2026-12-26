@@ -54,6 +54,9 @@ pipe "gsheets YOUR_SHEET_ID KEYFILE C:\keys\sheets.json | console"
 pipe "< examples\orders.csv | csv | gsheets write YOUR_SHEET_ID TOKEN ENV GOOGLE_SHEETS_TOKEN | console"
 pipe "< examples\orders.csv | csv | gsheets write YOUR_SHEET_ID APPEND TOKEN ENV GOOGLE_SHEETS_TOKEN | console"
 pipe "< examples\orders.csv | csv | gsheets write YOUR_SHEET_ID REPLACE KEYFILE C:\keys\sheets.json | console"
+pipe "llm ollama:llama3.2 /List five fictional customers with city and total/ json | console"
+pipe "< examples\reviews.csv | csv | llm azure:my-deployment /Rate the sentiment of this review: {$review_text}/ into $sentiment | console"
+pipe "llm openai:gpt-4o-mini /Say hello in one line/ key env OPENAI_API_KEY | console"
 pipe "< examples\library.json | spec $books.0.title 1 | console"
 pipe "< examples\library.json | json split $books | spec $title 1 | console"
 pipe "< examples\libs.jsonl | pick $branch == /Harbor/ | json split $books | json collect $books | console"
@@ -65,6 +68,8 @@ pipe "< examples\objects.json | json objects | take 10 | spec $title 1 | console
 A dollar sign followed by a field name, such as `$qty`, is the value of that field. `$books.0.title` is a 0-based array index. These Windows lines are for Command Prompt.
 
 Replace `YOUR_SHEET_ID` with the ID from your spreadsheet URL (the long token between `/d/` and `/edit`). For a public read with no token and no key file, open Share in Google Sheets and choose Anyone with the link can view. That is the ordinary Share menu, not a special API option. `TOKEN ENV` and `KEYFILE` are for a private sheet and for every write. `REPLACE` is the default write; `APPEND` adds rows.
+
+The `llm` lines need a model. Ollama on this machine needs no key. Azure needs `AZURE_OPENAI_API_KEY` and `AZURE_OPENAI_ENDPOINT`. OpenAI needs `OPENAI_API_KEY`. A live model writes its own text; the docs show the shape of the output.
 
 In Command Prompt you can leave off the `.\`. A space before `|` becomes part of the record (a trailing blank), so the first example has no space before `|`.
 
@@ -98,6 +103,9 @@ Linux and macOS, from the folder that contains `pipe`:
 ./pipe '< examples/orders.csv | csv | gsheets write YOUR_SHEET_ID TOKEN ENV GOOGLE_SHEETS_TOKEN | console'
 ./pipe '< examples/orders.csv | csv | gsheets write YOUR_SHEET_ID APPEND TOKEN ENV GOOGLE_SHEETS_TOKEN | console'
 ./pipe '< examples/orders.csv | csv | gsheets write YOUR_SHEET_ID REPLACE KEYFILE keys/sheets.json | console'
+./pipe 'llm ollama:llama3.2 /List five fictional customers with city and total/ json | console'
+./pipe '< examples/reviews.csv | csv | llm azure:my-deployment /Rate the sentiment of this review: {$review_text}/ into $sentiment | console'
+./pipe 'llm openai:gpt-4o-mini /Say hello in one line/ key env OPENAI_API_KEY | console'
 ./pipe '< examples/library.json | spec $books.0.title 1 | console'
 ./pipe '< examples/library.json | json split $books | spec $title 1 | console'
 ./pipe '< examples/libs.jsonl | pick $branch == /Harbor/ | json split $books | json collect $books | console'
@@ -106,7 +114,7 @@ Linux and macOS, from the folder that contains `pipe`:
 ./pipe '< examples/objects.json | json objects | take 10 | spec $title 1 | console'
 ```
 
-A dollar sign followed by a field name, such as `$qty`, is the value of that field. `$books.0.title` is a 0-based array index. On Linux and macOS the JSON examples use single quotes so `$qty` reaches pipe. The Google Sheets lines use the same `YOUR_SHEET_ID` placeholder as the Windows block; share the sheet as Anyone with the link can view for a public read, or pass `TOKEN ENV` or `KEYFILE` for a private sheet and for every write.
+A dollar sign followed by a field name, such as `$qty`, is the value of that field. `$books.0.title` is a 0-based array index. On Linux and macOS the JSON examples use single quotes so `$qty` reaches pipe. The Google Sheets lines use the same `YOUR_SHEET_ID` placeholder as the Windows block; share the sheet as Anyone with the link can view for a public read, or pass `TOKEN ENV` or `KEYFILE` for a private sheet and for every write. The `llm` lines need a model, the same way as the Windows block.
 
 A `.py` program named in the pipeline reads records and writes records, the same way a `.rexx` program does. Python stages need Python 3.10 or later on the machine. The tour skips those demos if Python is not found.
 
@@ -135,6 +143,7 @@ The JUXTAPOSE example shows how to add the owning USER to each MDISK line. STRFI
 - `orders.xlsx`: the same three sales rows as an Excel workbook, for the `EXCEL` reader example. `excel write` can rebuild a file like this from `orders.csv`.
 - `cities.csv`: city, latitude, and longitude for the `HTTP` example
 - `tickets.jsonl`: two help-desk tickets for the `HTTP` POST example
+- `reviews.csv`: two marina reviews (`review_text`, `stars`) for the `LLM` example
 - `page.html`: a tiny HTML snippet for `UNTAG` and `HTMLDECODE`
 - `cells.html`: two table cells on one line, for `UNTAG BLANK`
 - `tables.html`: two small tables, for `HTMLTABLE`

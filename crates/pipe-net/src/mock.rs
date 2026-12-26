@@ -138,6 +138,11 @@ impl MockServer {
                 while !shutdown.load(Ordering::SeqCst) {
                     match listener.accept() {
                         Ok((stream, _)) => {
+                            // BSD/macOS copies O_NONBLOCK from the listener onto
+                            // the accepted socket. A WouldBlock on the first read
+                            // was treated as EOF, so the mock dropped the TCP
+                            // connection and ureq saw Peer disconnected / Broken pipe.
+                            let _ = stream.set_nonblocking(false);
                             let shutdown = Arc::clone(&shutdown);
                             let log = Arc::clone(&log);
                             let hits = Arc::clone(&hits);
@@ -210,6 +215,7 @@ fn handle_conn<F>(
 ) where
     F: Fn(&CapturedRequest, u32) -> MockResponse,
 {
+    let _ = stream.set_nonblocking(false);
     let _ = stream.set_nodelay(true);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
@@ -266,11 +272,24 @@ fn wait_peer_close(stream: &mut TcpStream) {
     }
 }
 
+fn read_some(stream: &mut TcpStream, tmp: &mut [u8]) -> std::io::Result<usize> {
+    loop {
+        match stream.read(tmp) {
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+            Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                thread::sleep(Duration::from_millis(1));
+                continue;
+            }
+            other => return other,
+        }
+    }
+}
+
 fn read_request(stream: &mut TcpStream) -> Option<CapturedRequest> {
     let mut buf = Vec::new();
     let mut tmp = [0u8; 1024];
     loop {
-        let n = stream.read(&mut tmp).ok()?;
+        let n = read_some(stream, &mut tmp).ok()?;
         if n == 0 {
             break;
         }
@@ -302,7 +321,7 @@ fn read_request(stream: &mut TcpStream) -> Option<CapturedRequest> {
             }
             let mut body = buf[header_end..].to_vec();
             while body.len() < content_length {
-                let n = stream.read(&mut tmp).ok()?;
+                let n = read_some(stream, &mut tmp).ok()?;
                 if n == 0 {
                     break;
                 }

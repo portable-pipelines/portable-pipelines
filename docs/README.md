@@ -12,7 +12,7 @@ archives (IBM PDFs under `reference/` stay out of the zip).
   Excel, and Google Sheets as JSON rows. A bakery walkthrough that reads
   Excel, writes SQLite and Arrow, and shows a Google Sheets write is
   [examples/sales-rollup/README.md](../examples/sales-rollup/README.md).
-- [Talking to the outside world](outside-world.md) — the `HTTP` stage.
+- [Talking to the outside world](outside-world.md) — the `HTTP` and `LLM` stages.
   An HTML table from Wikipedia is
   [examples/wikipedia-population/README.md](../examples/wikipedia-population/README.md).
 - [HTML tags, character references, and tables](html-text.md) — `UNTAG`,

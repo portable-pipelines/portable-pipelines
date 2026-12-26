@@ -98,6 +98,12 @@ pub fn collect_about(parsed: &ParsedPipeline) -> PipelineAbout {
                     );
                 }
             }
+            "LLM" => {
+                other.push(
+                    "Sends the prompt to a language model when you Step or Run. Opening the graph does not call a model."
+                        .into(),
+                );
+            }
             ">" | ">>" => {
                 if let Some(f) = file {
                     writes.push(f);
@@ -175,6 +181,7 @@ pub fn side_effect_note(verb: &str) -> Option<&'static str> {
             Some("reads or writes a host file depending on WRITE")
         }
         "GSHEETS" => Some("talks to Google Sheets over the network"),
+        "LLM" => Some("talks to a language model over the network"),
         "DISK" | "FILEFAST" | "DISKFAST" | "FILEUPDATE" | "FILEAPPEND" => {
             Some("reads or writes a host file depending on position")
         }
@@ -264,6 +271,7 @@ fn stage_may_write(stage: &ParsedStage) -> bool {
                 .args
                 .first()
                 .is_some_and(|a| a.as_str().eq_ignore_ascii_case("write")))
+        || v == "LLM"
 }
 
 #[cfg(test)]
@@ -358,6 +366,31 @@ mod tests {
             notes
                 .iter()
                 .any(|n| n.contains("talks to Google Sheets over the network")),
+            "{notes:?}"
+        );
+        assert!(
+            notes.iter().any(|n| n.contains("Run is required")),
+            "{notes:?}"
+        );
+    }
+
+    #[test]
+    fn llm_is_a_network_side_effect() {
+        let parsed = parse_pipeline(r#"llm ollama:llama3.2 /hello/ | console"#).unwrap();
+        let about = collect_about(&parsed);
+        assert!(
+            about
+                .other
+                .iter()
+                .any(|s| s.contains("language model") && s.contains("Opening the graph")),
+            "{about:?}"
+        );
+        let topo = inspect_topology(&parsed);
+        let notes = collect_warnings(&parsed, &topo, &StageRegistry::default());
+        assert!(
+            notes
+                .iter()
+                .any(|n| n.contains("talks to a language model over the network")),
             "{notes:?}"
         );
         assert!(

@@ -1,0 +1,29 @@
+# LLM operand and stage-position errors. No network.
+
+%% llm-needs-provider
+llm | hole
+=> error: provider:model
+
+%% llm-needs-prompt
+llm ollama:llama3.2 | hole
+=> error: delimited prompt
+
+%% llm-unknown-provider
+llm acme:model /hello/ | hole
+=> error: unknown provider
+
+%% llm-literal-key
+llm openai:gpt-4o-mini /hello/ key s3cret-llm-key | hole
+=> error: KEY ENV
+
+%% llm-literal-token
+llm openai:gpt-4o-mini /hello/ token s3cret-llm-key | hole
+=> error: TOKEN ENV
+
+%% llm-into-first
+llm ollama:llama3.2 /hello/ into $sentiment | hole
+=> error: INTO needs an input record
+
+%% llm-limit-zero
+llm ollama:llama3.2 /hello/ limit 0 | hole
+=> error: positive
