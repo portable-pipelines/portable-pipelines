@@ -231,7 +231,7 @@ show_example \
     yes
 
 echo
-echo "JSON, CSV, Parquet, and Arrow"
+echo "JSON, CSV, Parquet, Arrow, and SQLite"
 echo "----------------------"
 
 show_example \
@@ -246,6 +246,11 @@ show_example \
 
 show_example \
     'arrow examples/orders.arrow | json add $total = $qty * $amount | pick $total > /100/ | spec $customer 1 / spent / next $total next | console' \
+    'Ann spent 360, then Cam spent 400' \
+    no
+
+show_example \
+    'sqlite examples/orders.db orders | json add $total = $qty * $amount | pick $total > /100/ | spec $customer 1 / spent / next $total next | console' \
     'Ann spent 360, then Cam spent 400' \
     no
 

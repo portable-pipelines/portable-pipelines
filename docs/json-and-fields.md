@@ -1,4 +1,4 @@
-# JSON rows, CSV, Parquet, and Arrow
+# JSON rows, CSV, Parquet, Arrow, and SQLite
 
 This page teaches you how to work with named fields in Portable Pipelines.
 When a record is a JSON object, you can pick a field by name, filter on it,
@@ -18,7 +18,8 @@ Here is how the page is laid out, so you can jump to what you need:
 3. Reading and writing CSV.
 4. Reading and writing a Parquet file.
 5. Reading and writing an Arrow IPC file or stream.
-6. Using a field in SORT, LOCATE, CHANGE, COLLATE, and LOOKUP, then a longer
+6. Reading and writing a SQLite file.
+7. Using a field in SORT, LOCATE, CHANGE, COLLATE, and LOOKUP, then a longer
    walkthrough of nested documents (library branches that each hold a
    `books` array).
 
@@ -27,6 +28,7 @@ Sample files live next to the binary in a clone:
 - [`examples/orders.csv`](../examples/orders.csv): three sales rows with a customer, the price of one item (amount), a region, and a quantity
 - [`examples/orders.parquet`](../examples/orders.parquet): the same three sales rows as a Parquet file
 - [`examples/orders.arrow`](../examples/orders.arrow): the same three sales rows as an Arrow IPC file
+- [`examples/orders.db`](../examples/orders.db): the same three sales rows as a SQLite database with an `orders` table
 - [`examples/library.json`](../examples/library.json): one library branch with a `books` array
 - [`examples/catalog.json`](../examples/catalog.json): a pretty-printed array of customers
 - [`examples/quoted.csv`](../examples/quoted.csv): a comma and a quote inside fields
@@ -1580,6 +1582,155 @@ The GUI lists ARROW under Device drivers, next to PARQUET. Drop it at the
 start of a graph to read a file or a folder, or after another stage and
 add `write` plus a path to write a file. It has one input and one
 output; the output connection is optional on WRITE.
+
+---
+
+## SQLite
+
+```text
+sqlite examples\orders.db orders
+sqlite examples\orders.db /SELECT customer, amount FROM orders WHERE region = 'East'/
+sqlite examples\orders.db #SELECT region, SUM(amount) AS total FROM orders GROUP BY region ORDER BY region#
+sqlite write orders-out.db orders
+sqlite write orders-out.db orders APPEND
+sqlite write orders-out.db orders REPLACE
+```
+
+`SQLITE` reads a SQLite database file and writes one JSON object record
+per row. It opens the path itself, so it must be the first stage. The
+file is opened read-only: a missing path fails without creating an empty
+`.db` file, and a write statement in the reader cannot change the
+database. After that, the same `$field` paths you use after `csv` work
+here: `$customer`, `$amount`, and `$books.0.title`.
+
+Give a bare table name to read every row of that table. Identifier
+quoting is applied for you, so a table named `from` is safe. Give a
+delimited string to run SQL instead. Any delimiter character works, so
+quotes and symbols inside the query are easy to write.
+
+`examples\orders.db` holds the same three sales rows as
+`examples\orders.csv` (`customer`, `amount`, `region`, `qty`). Run this to
+see those objects:
+
+```text
+pipe "sqlite examples\orders.db orders | console"
+```
+
+```text
+{"customer":"Ann","amount":120,"region":"East","qty":3}
+{"customer":"Ben","amount":80,"region":"West","qty":1}
+{"customer":"Cam","amount":200,"region":"East","qty":2}
+```
+
+A delimited query keeps only the columns you name, in that order, and
+can filter, sort, or aggregate:
+
+```text
+pipe "sqlite examples\orders.db /SELECT customer, amount FROM orders WHERE region = 'East'/ | console"
+```
+
+```text
+{"customer":"Ann","amount":120}
+{"customer":"Cam","amount":200}
+```
+
+```text
+pipe "sqlite examples\orders.db #SELECT region, SUM(amount) AS total FROM orders GROUP BY region ORDER BY region# | console"
+```
+
+```text
+{"region":"East","total":320}
+{"region":"West","total":80}
+```
+
+The rest of the walkthrough is the same as CSV. This command keeps the rows
+whose line total is greater than 100:
+
+```text
+pipe "sqlite examples\orders.db orders | json add $total = $qty * $amount | pick $total > /100/ | spec $customer 1 / spent / next $total next | console"
+```
+
+```text
+Ann spent 360
+Cam spent 400
+```
+
+SQLite `INTEGER` becomes a JSON integer. `REAL` becomes a JSON number
+when the value is finite; NaN and infinity become null. `TEXT` stays a
+string. `BLOB` becomes a Base64 string. `NULL` stays null. Column order
+follows the query result.
+
+A missing or unreadable file, a missing table, or invalid SQL fails the
+stage with a clear message. The reader never creates the file.
+
+### SQLITE WRITE
+
+`sqlite write` reads JSON object records and writes them into a SQLite
+table. It must not be the first stage. When its primary output is
+connected, each record is copied through, the same way `>` copies
+through. The database file and the table are created when they do not
+exist. `APPEND` is the default: new rows are inserted, and a missing
+table is created. `REPLACE` drops and recreates the table first, so
+re-running the pipeline is repeatable. `APPEND` and `REPLACE` are
+accepted in any letter case.
+
+The schema comes from the records as they arrive. Each field's type is
+the type of its first non-null value. A JSON integer becomes `INTEGER`.
+A JSON float becomes `REAL`. Integer and float in one field become
+`REAL`, and integers are written as floats. A JSON string becomes
+`TEXT`. A JSON boolean becomes `INTEGER` `0` or `1`. Nested arrays and
+objects become `TEXT` holding compact JSON. A field that stays null
+becomes `TEXT`. A later record that omits a field writes SQL `NULL`.
+Extra keys that were not in the first object are ignored, the same way
+`csv write` ignores extra keys. Other type mismatches fail and name the
+field, the record, and the types.
+
+An empty input stream still creates the database file. `APPEND` with no
+rows does not create a table, because there are no columns to infer.
+`REPLACE` with no rows drops the table if it already exists.
+
+This command reads the sales CSV, writes a SQLite table, and prints the
+same JSON objects:
+
+```text
+pipe "< examples\orders.csv | csv | sqlite write orders-out.db orders | console"
+```
+
+```text
+{"customer":"Ann","amount":120,"region":"East","qty":3}
+{"customer":"Ben","amount":80,"region":"West","qty":1}
+{"customer":"Cam","amount":200,"region":"East","qty":2}
+```
+
+Read that file back with the SQLITE reader:
+
+```text
+pipe "sqlite orders-out.db orders | console"
+```
+
+```text
+{"customer":"Ann","amount":120,"region":"East","qty":3}
+{"customer":"Ben","amount":80,"region":"West","qty":1}
+{"customer":"Cam","amount":200,"region":"East","qty":2}
+```
+
+Plain text is not a JSON object, so WRITE fails:
+
+```text
+pipe "< examples\notes.txt | sqlite write notes.db notes | hole"
+```
+
+```text
+PIPE: SQLITE WRITE: record is not a JSON object
+... Issued from stage 2 of pipeline 1
+... Running "sqlite write notes.db notes"
+```
+
+The GUI lists SQLITE under Device drivers, next to PARQUET and ARROW.
+Drop it at the start of a graph to read a table or a query, or after
+another stage and add `write` plus a path and a table name to write a
+file. It has one input and one output; the output connection is optional
+on WRITE.
 
 ---
 

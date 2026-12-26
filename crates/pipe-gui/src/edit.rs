@@ -878,6 +878,12 @@ mod tests {
         assert_eq!(groups[4].0, PaletteGroup::MyRexxAndPython);
         assert_eq!(groups[5].0, PaletteGroup::MyPipes);
         assert!(groups[0].1.iter().any(|e| e.name == "LITERAL"));
+        #[cfg(feature = "parquet")]
+        assert!(groups[0].1.iter().any(|e| e.name == "PARQUET"));
+        #[cfg(feature = "arrow")]
+        assert!(groups[0].1.iter().any(|e| e.name == "ARROW"));
+        #[cfg(feature = "sqlite")]
+        assert!(groups[0].1.iter().any(|e| e.name == "SQLITE"));
         assert!(groups[1].1.iter().any(|e| e.name == "LOCATE"));
         assert!(groups[2].1.iter().any(|e| e.name == "UNTAG"));
         assert!(groups[2].1.iter().any(|e| e.name == "HTMLDECODE"));

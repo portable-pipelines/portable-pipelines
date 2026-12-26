@@ -21,6 +21,7 @@ pub fn stage_args(verb: &str, raw: &str) -> Vec<StageArg> {
                 .map(StageArg::Word)
                 .collect()
         }
+        "SQLITE" => sqlite_operands(raw),
         "COMMAND" => word_operands(raw).into_iter().map(StageArg::Word).collect(),
         // 1.1.11 p.337: `word [string]`. The remainder is the nested driver's
         // argument string and is re-parsed with that verb's own scanner, so a
@@ -69,6 +70,30 @@ pub fn file_operands(raw: &str) -> Vec<String> {
         return Vec::new();
     }
     vec![strip_outer_quotes(raw)]
+}
+
+/// SQLITE operands: a host path (or WRITE plus a path), then a table name or a
+/// delimited SQL string. `/tmp/orders.db` is one path, not a dstring `/tmp/`.
+fn sqlite_operands(raw: &str) -> Vec<StageArg> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return Vec::new();
+    }
+    let (first, rest) = split_file_path_then_rest(raw);
+    if first.eq_ignore_ascii_case("WRITE") {
+        let mut out = vec![StageArg::Word(first)];
+        if rest.is_empty() {
+            return out;
+        }
+        let (path, rest2) = split_file_path_then_rest(rest);
+        out.push(StageArg::Word(path));
+        out.extend(quoted_words(rest2).into_iter().map(StageArg::Word));
+        out
+    } else {
+        let mut out = vec![StageArg::Word(first)];
+        out.extend(scan_operands(rest));
+        out
+    }
 }
 
 /// Host path (first token, `/tmp/x` is not a dstring) plus remaining words.
@@ -535,6 +560,52 @@ mod tests {
                 "/tmp/my file.arrow".to_string(),
                 "stream".to_string(),
                 "zstd".to_string()
+            ]
+        );
+        assert_eq!(
+            operands_for_stage("SQLITE", "/tmp/orders.db orders"),
+            vec!["/tmp/orders.db".to_string(), "orders".to_string()]
+        );
+        assert_eq!(
+            operands_for_stage(
+                "SQLITE",
+                "/tmp/orders.db /SELECT customer, amount FROM orders WHERE region = 'East'/"
+            ),
+            vec![
+                "/tmp/orders.db".to_string(),
+                "/SELECT customer, amount FROM orders WHERE region = 'East'/".to_string()
+            ]
+        );
+        assert_eq!(
+            operands_for_stage(
+                "SQLITE",
+                "orders.db #SELECT region, SUM(amount) AS total FROM orders GROUP BY region#"
+            ),
+            vec![
+                "orders.db".to_string(),
+                "#SELECT region, SUM(amount) AS total FROM orders GROUP BY region#".to_string()
+            ]
+        );
+        assert_eq!(
+            operands_for_stage("SQLITE", "\"/tmp/my file.db\" orders"),
+            vec!["/tmp/my file.db".to_string(), "orders".to_string()]
+        );
+        assert_eq!(
+            operands_for_stage("SQLITE", "write /tmp/out.db orders APPEND"),
+            vec![
+                "write".to_string(),
+                "/tmp/out.db".to_string(),
+                "orders".to_string(),
+                "APPEND".to_string()
+            ]
+        );
+        assert_eq!(
+            operands_for_stage("SQLITE", "write \"/tmp/my file.db\" orders replace"),
+            vec![
+                "write".to_string(),
+                "/tmp/my file.db".to_string(),
+                "orders".to_string(),
+                "replace".to_string()
             ]
         );
         assert_eq!(

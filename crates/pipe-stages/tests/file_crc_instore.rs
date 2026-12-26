@@ -526,6 +526,7 @@ fn new_verbs_are_registered() {
         "HTMLTABLE",
         "PARQUET",
         "ARROW",
+        "SQLITE",
     ];
     let primaries: Vec<_> = names
         .iter()
@@ -549,4 +550,6 @@ fn new_verbs_are_registered() {
     assert!(reg.contains("PARQUET"));
     #[cfg(feature = "arrow")]
     assert!(reg.contains("ARROW"));
+    #[cfg(feature = "sqlite")]
+    assert!(reg.contains("SQLITE"));
 }

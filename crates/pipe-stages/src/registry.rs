@@ -275,4 +275,6 @@ pub fn register_builtins(r: &mut StageRegistry) {
     r.register("PARQUET", |a| builtins::parquet(a));
     #[cfg(feature = "arrow")]
     r.register("ARROW", |a| builtins::arrow(a));
+    #[cfg(feature = "sqlite")]
+    r.register("SQLITE", |a| builtins::sqlite(a));
 }

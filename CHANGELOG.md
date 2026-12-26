@@ -5,6 +5,27 @@ workspace version in `Cargo.toml`.
 
 ## [Unreleased]
 
+- **SQLITE** reader and writer, behind the `sqlite` cargo feature (on
+  by default, and included with `parquet` and `arrow` in `pipe-cli` and
+  `pipe-gui`). The reader is `sqlite <path> <table>` or `sqlite <path>
+  /SELECT .../`. It must be the first stage, and it opens the path
+  itself read-only (`SQLITE_OPEN_READ_ONLY`), so a missing file is not
+  created and a write statement in the reader cannot mutate the
+  database. A bare table name reads every row (identifiers are quoted).
+  A delimited string is SQL, so any delimiter character works. Each row
+  is one compact JSON object: `INTEGER` stays a JSON integer, finite
+  `REAL` stays a JSON number (NaN and infinity become null), `TEXT`
+  stays a string, `BLOB` becomes Base64, and `NULL` stays null. The
+  writer is `sqlite write <path> <table> [APPEND|REPLACE]`. APPEND is
+  the default. It must not be first, and it copies records through when
+  its output is connected, like `>`. The database file and table are
+  created when missing. REPLACE drops and recreates the table. Schema
+  comes from the first object's keys; extra keys are ignored; missing
+  keys are SQL NULL. Integer and float in one field become REAL.
+  Booleans become INTEGER 0 or 1. Nested arrays and objects become TEXT
+  (compact JSON). Bundled `rusqlite` (no separate SQLite install). User
+  page: [docs/json-and-fields.md](docs/json-and-fields.md).
+
 - **ARROW** reader and writer, behind the `arrow` cargo feature (on
   by default, and included with `parquet` in `pipe-cli` and `pipe-gui`).
   The reader is `arrow <path> [$column ...]`. It must be the first stage,

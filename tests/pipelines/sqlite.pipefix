@@ -1,0 +1,41 @@
+# SQLITE reader. Each row is one JSON object. Must be first.
+
+%% sqlite-orders-json-add
+sqlite examples/orders.db orders | json add $total = $qty * $amount | pick $total > /100/ | spec $customer 1 / spent / next $total next | console
+=> Ann spent 360 / Cam spent 400
+
+%% sqlite-orders-raw
+sqlite examples/orders.db orders | take 1 | console
+=> {"customer":"Ann","amount":120,"region":"East","qty":3}
+
+%% sqlite-sql-where
+sqlite examples/orders.db /SELECT customer, amount FROM orders WHERE region = 'East'/ | spec $customer 1 / / next $amount next | console
+=> Ann 120 / Cam 200
+
+%% sqlite-sql-order
+sqlite examples/orders.db #SELECT customer FROM orders ORDER BY customer# | spec $customer 1 | console
+=> Ann / Ben / Cam
+
+%% sqlite-sql-aggregate
+sqlite examples/orders.db /SELECT region, SUM(amount) AS total FROM orders GROUP BY region ORDER BY region/ | spec $region 1 / / next $total next | console
+=> East 320 / West 80
+
+%% sqlite-take
+sqlite examples/orders.db orders | take 1 | spec $customer 1 | console
+=> Ann
+
+%% sqlite-must-be-first
+literal x | sqlite examples/orders.db orders | hole
+=> error: must be a first stage
+
+%% sqlite-missing-file
+sqlite examples/no-such-orders.db orders | hole
+=> error: file read
+
+%% sqlite-write-must-not-be-first
+sqlite write /tmp/portable-pipelines-sqlite-write-first.db orders | hole
+=> error: must not be a first
+
+%% sqlite-write-not-object
+literal hello | sqlite write /tmp/portable-pipelines-sqlite-write-plain.db orders | hole
+=> error: not a JSON object
