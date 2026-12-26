@@ -100,6 +100,10 @@ mod spec;
 mod spec_expr;
 mod spill;
 mod split;
+#[cfg(feature = "sqlite")]
+mod sqlite_stage;
+#[cfg(feature = "sqlite")]
+mod sqlite_write;
 mod stack;
 mod stem;
 mod strliteral;

@@ -9,13 +9,15 @@ publish.workspace = true
 rust-version.workspace = true
 
 [features]
-default = ["http", "parquet", "arrow"]
+default = ["http", "parquet", "arrow", "sqlite"]
 http = ["dep:pipe-net"]
 # Official parquet crate 59.3.x (MSRV 1.85). Codecs: snappy, gzip, lz4, zstd.
 # Brotli is omitted. 60.x is not used.
 parquet = ["dep:parquet", "dep:arrow-array", "dep:arrow-schema"]
 # Arrow IPC file and stream (Feather v2). Codecs: lz4, zstd. 60.x is not used.
 arrow = ["dep:arrow-ipc", "dep:arrow-array", "dep:arrow-schema"]
+# Bundled SQLite (no separate runtime install). Reader and SQLITE WRITE.
+sqlite = ["dep:rusqlite"]
 
 [dependencies]
 pipe-core = { workspace = true }
@@ -41,6 +43,7 @@ arrow-ipc = { version = "~59.3", default-features = false, features = [
     "lz4",
     "zstd",
 ], optional = true }
+rusqlite = { version = "0.32", optional = true, features = ["bundled"] }
 
 [dev-dependencies]
 pipe-net = { workspace = true, features = ["mock-server"] }

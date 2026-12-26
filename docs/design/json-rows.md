@@ -10,7 +10,7 @@ User-facing reference (copy-and-paste examples, quoting, optional `$`): [`../jso
 
 A record may be one JSON object. Built-in stages that already take an input range can then name a field (`$qty`, `$user.city`, `$books.0.title`) instead of a column. Records that are not JSON stay ordinary bytes. SPEC writes plain text, so JSON is only on the path while a later stage still wants it.
 
-The same object shape is what CSV, PARQUET, and ARROW produce and consume, and what a later SQL or xlsx reader or writer would produce and consume. JSON, CSV, PARQUET, and ARROW ship today.
+The same object shape is what CSV, PARQUET, ARROW, and SQLITE produce and consume, and what a later SQL or xlsx reader or writer would produce and consume. JSON, CSV, PARQUET, ARROW, and SQLITE ship today.
 
 ## 2. Record model
 
@@ -139,12 +139,22 @@ ARROW WRITE path [LZ4|ZSTD|UNCOMPRESSED] [STREAM]
 
 The reader opens an Arrow IPC file or stream, or a folder of part files, and writes one JSON object per row. It must be first. Format is detected from the bytes (IPC file including Feather v2, or IPC stream). Optional `$column` names keep those columns. A folder is every `*.arrow`, `*.feather`, and `*.ipc` file in sorted path order, Hive partition folders become fields, and `_SUCCESS` / `*.crc` / `_` / `.` names are skipped. The writer reads JSON objects and writes an Arrow IPC file (or STREAM). It must not be first. It copies records through when its output is connected. Uncompressed IPC file format is the default. Schema inference matches PARQUET WRITE.
 
+## 5c. SQLITE stage
+
+```text
+SQLITE path table
+SQLITE path /SELECT .../
+SQLITE WRITE path table [APPEND|REPLACE]
+```
+
+The reader opens a SQLite file read-only and writes one JSON object per row. It must be first. A bare table name selects every row. A delimited string is SQL. The writer reads JSON objects and inserts them into a table. It must not be first. It copies records through when its output is connected. APPEND is the default; REPLACE drops and recreates the table. Schema inference matches PARQUET WRITE for extra keys, missing keys, and integer/float widening. Booleans become INTEGER 0 or 1. Nested arrays and objects become TEXT.
+
 ## 6. What this increment leaves out
 
 - A JSON Lines file driver as its own stage (one object per line is already a record after `<`; consecutive objects that span lines or sit adjacent in one record use `JSON OBJECTS`; `JSON ARRAY` is for one array document)
 - Writing a top-level JSON array (COLLECT wraps the array in an object field)
 - Auto-growing arrays on SET / ADD
-- SQL, xlsx
+- xlsx
 - A sidecar on `Record` (REXX/Python still see bytes)
 - `$["odd key"]` and non-identifier field names in `$` refs (CSV headers that are not identifiers need a later syntax)
 

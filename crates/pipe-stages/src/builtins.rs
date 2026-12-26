@@ -2329,6 +2329,12 @@ pub fn arrow(args: Vec<String>) -> Box<dyn FnOnce(&mut StageCtx)> {
     crate::arrow_stage::arrow(args)
 }
 
+/// SQLITE — portable stage. Reads or writes a SQLite file as JSON object records.
+#[cfg(feature = "sqlite")]
+pub fn sqlite(args: Vec<String>) -> Box<dyn FnOnce(&mut StageCtx)> {
+    crate::sqlite_stage::sqlite(args)
+}
+
 /// Test helper: pin DELAY's local time-since-midnight.
 pub use crate::delay::{set_test_civil_now_since_midnight, with_civil_now_since_midnight};
 /// Test helper: empty the process-wide INSTORE table.

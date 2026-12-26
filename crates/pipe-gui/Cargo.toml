@@ -17,10 +17,11 @@ name = "pipe_gui"
 path = "src/lib.rs"
 
 [features]
-default = ["http", "parquet", "arrow"]
+default = ["http", "parquet", "arrow", "sqlite"]
 http = ["pipe-stages/http"]
 parquet = ["pipe-stages/parquet"]
 arrow = ["pipe-stages/arrow"]
+sqlite = ["pipe-stages/sqlite"]
 
 [dependencies]
 pipe-core = { workspace = true }

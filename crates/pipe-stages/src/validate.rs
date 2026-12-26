@@ -58,6 +58,8 @@ pub fn check_stage_operands(verb: &str, raw: &str) -> Option<Result<(), String>>
         "PARQUET" => Some(crate::parquet_stage::check_parquet(&args)),
         #[cfg(feature = "arrow")]
         "ARROW" => Some(crate::arrow_stage::check_arrow(&args)),
+        #[cfg(feature = "sqlite")]
+        "SQLITE" => Some(crate::sqlite_stage::check_sqlite(&args)),
         "UNTAG" => Some(crate::html::check_untag(&args)),
         "HTMLDECODE" => Some(crate::html::check_htmldecode(&args)),
         "HTMLENCODE" => Some(crate::html::check_htmlencode(&args)),
@@ -201,6 +203,30 @@ mod tests {
         err_contains("ARROW", "write", "path");
         err_contains("ARROW", "write out.arrow SNAPPY", "unrecognized");
         err_contains("ARROW", "write out.arrow LZ4 extra", "unrecognized");
+    }
+
+    #[cfg(feature = "sqlite")]
+    #[test]
+    fn sqlite_operands() {
+        ok("SQLITE", "orders.db orders");
+        ok("SQLITE", "/tmp/orders.db orders");
+        ok(
+            "SQLITE",
+            "orders.db /SELECT customer, amount FROM orders WHERE region = 'East'/",
+        );
+        ok(
+            "sqlite",
+            "orders.db #SELECT region, SUM(amount) AS total FROM orders GROUP BY region#",
+        );
+        ok("SQLITE", "write out.db orders");
+        ok("SQLITE", "WRITE out.db orders APPEND");
+        ok("sqlite", "write /tmp/out.db orders replace");
+        err_contains("SQLITE", "", "path is required");
+        err_contains("SQLITE", "orders.db", "table name or SQL query");
+        err_contains("SQLITE", "write", "path");
+        err_contains("SQLITE", "write out.db", "table");
+        err_contains("SQLITE", "write out.db orders SNAPPY", "APPEND or REPLACE");
+        err_contains("SQLITE", "write out.db orders APPEND extra", "unrecognized");
     }
 
     #[cfg(feature = "http")]

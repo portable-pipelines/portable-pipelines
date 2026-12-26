@@ -1928,6 +1928,19 @@ const CATALOG: &[StageCatalogEntry] = &[
         NONE,
         NONE,
     ),
+    #[cfg(feature = "sqlite")]
+    entry(
+        "SQLITE",
+        PaletteGroup::DeviceDrivers,
+        0,
+        Some(1),
+        0,
+        Some(1),
+        "SQLITE path table | SQLITE path /SELECT .../ | SQLITE WRITE path table [APPEND|REPLACE]",
+        "Reads a SQLite table, or a delimited SQL query, as JSON object records, or WRITE JSON object records into a SQLite table. The reader must be first and opens the file read-only. WRITE must not be first; it copies records through when its output is connected. APPEND is the default; REPLACE drops and recreates the table.",
+        NONE,
+        NONE,
+    ),
     entry(
         "JSON",
         PaletteGroup::FiltersAndReformatting,
@@ -2193,6 +2206,26 @@ mod tests {
         assert!(e.syntax.contains("STREAM"));
         assert!(e.help.to_ascii_lowercase().contains("write"));
         assert!(e.help.to_ascii_lowercase().contains("folder"));
+    }
+
+    #[cfg(feature = "sqlite")]
+    #[test]
+    fn sqlite_is_device_driver_with_reader_and_writer() {
+        let e = catalog_entry("SQLITE").unwrap();
+        assert_eq!(e.group, PaletteGroup::DeviceDrivers);
+        assert_eq!(e.inputs.min, 0);
+        assert_eq!(e.inputs.max, Some(1));
+        assert_eq!(e.outputs.min, 0);
+        assert_eq!(e.outputs.max, Some(1));
+        assert!(e.syntax.contains("SELECT"));
+        assert!(e.syntax.contains("WRITE"));
+        assert!(e.syntax.contains("APPEND"));
+        assert!(e.syntax.contains("REPLACE"));
+        let help = e.help.to_ascii_lowercase();
+        assert!(help.contains("write"));
+        assert!(help.contains("read-only"));
+        assert!(!help.contains("lane"));
+        assert!(!help.contains("debugger"));
     }
 
     #[test]

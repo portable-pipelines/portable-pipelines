@@ -384,6 +384,7 @@ These are **not** Appendix A / Chapter 19 verbs. Rule 6 does not apply. Do not a
 | CSV reader and writer | done | Header row to JSON objects; `STRINGS`; `CSV WRITE`. RFC 4180 quoting. Design: [`design/json-rows.md`](design/json-rows.md). |
 | PARQUET reader and writer | done | JSON object rows. `parquet path [$column ...]` reads a file or a Spark-style folder of part files; `parquet write path` plus SNAPPY, ZSTD, GZIP, LZ4, or UNCOMPRESSED. User page: [`json-and-fields.md`](json-and-fields.md). |
 | ARROW reader and writer | done | JSON object rows. `arrow path [$column ...]` reads an Arrow IPC file or stream, or a folder of `*.arrow` / `*.feather` / `*.ipc` part files; `arrow write path` plus LZ4, ZSTD, UNCOMPRESSED, and optional STREAM. User page: [`json-and-fields.md`](json-and-fields.md). |
+| SQLITE reader and writer | done | JSON object rows. `sqlite path table` or `sqlite path /SELECT .../` reads a SQLite file read-only; `sqlite write path table` plus optional APPEND or REPLACE. User page: [`json-and-fields.md`](json-and-fields.md). |
 | HTTP stage | done | Web requests from a pipeline. Shared `pipe-net` client (ureq 3, rustls, OS trust store). User page: [`outside-world.md`](outside-world.md). Design: [`design/outside-world-stages.md`](design/outside-world-stages.md). |
 | UNTAG, HTMLDECODE, HTMLENCODE | done | Strip HTML/XML tags; convert character references. User page: [`html-text.md`](html-text.md). |
 | HTMLTABLE | done | HTML tables become records, one row each. User page: [`html-text.md`](html-text.md). |
