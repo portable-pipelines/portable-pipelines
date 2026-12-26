@@ -241,6 +241,14 @@ Show-Example `
     -Expected 'Ann spent 360, then Cam spent 400'
 
 Show-Example `
+    -Spec 'arrow examples/orders.arrow $customer $qty | spec $customer 1 / x/ next $qty next | console' `
+    -Expected 'Ann x3, then Ben x1, then Cam x2'
+
+Show-Example `
+    -Spec "sqlite examples/orders.db /SELECT customer, amount FROM orders WHERE region = 'East'/ | spec `$customer 1 / / next `$amount next | console" `
+    -Expected 'Ann 120, then Cam 200'
+
+Show-Example `
     -Spec '< examples/orders.csv | csv | pick $region == /East/ | spec $customer 1 / / next $amount next | console' `
     -Expected 'Ann 120, then Cam 200'
 

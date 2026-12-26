@@ -2351,4 +2351,104 @@ skip: fetches a URL and writes a host file; runnable case is wikipedia-populatio
 < examples/wikipedia-population/table.html | htmltable | zone 1.1 verify /0123456789/ | change /,// | spec fieldseparator tab field 2 strip 1 /,/ next field 3 next /,/ next field 4 next /,/ next field 5 next | sort | preface strliteral /state,est_2025,census_2020,house_seats/ | console
 => state,est_2025,census_2020,house_seats / Alabama,5193088,5024279,7 / Alaska,737270,733391,1 / Arizona,7623818,7151502,9 / Arkansas,3114791,3011524,4 / California,39355309,39538223,52 / Colorado,6012561,5773714,8 / Connecticut,3688496,3605944,5 / Delaware,1059952,989948,1 / Florida,23462518,21538187,28 / Georgia,11302748,10711908,14 / Hawaii,1432820,1455271,2 / Idaho,2029733,1839106,2 / Illinois,12719141,12812508,17 / Indiana,6973333,6785528,9 / Iowa,3238387,3190369,4 / Kansas,2977220,2937880,4 / Kentucky,4606864,4505836,6 / Louisiana,4618789,4657757,6 / Maine,1414874,1362359,2 / Maryland,6265347,6177224,8 / Massachusetts,7154084,7029917,9 / Michigan,10127884,10077331,13 / Minnesota,5830405,5706494,8 / Mississippi,2954160,2961279,4 / Missouri,6270541,6154913,8 / Montana,1144694,1084225,2 / Nebraska,2018006,1961504,3 / Nevada,3282188,3104614,4 / New Hampshire,1415342,1377529,2 / New Jersey,9548215,9288994,12 / New Mexico,2125498,2117522,3 / New York,20002427,20201249,26 / North Carolina,11197968,10439388,14 / North Dakota,799358,779094,1 / Ohio,11900510,11799448,15 / Oklahoma,4123288,3959353,5 / Oregon,4273586,4237256,6 / Pennsylvania,13059432,13002700,17 / Rhode Island,1114521,1097379,2 / South Carolina,5570274,5118425,7 / South Dakota,935094,886667,1 / Tennessee,7315076,6910840,9 / Texas,31709821,29145505,38 / Utah,3538904,3271616,4 / Vermont,644663,643077,1 / Virginia,8880107,8631393,11 / Washington,8001020,7705281,10 / West Virginia,1766147,1793716,2 / Wisconsin,5972787,5893718,8 / Wyoming,588753,576851,1
 
+%% readme-parquet-orders-spent
+parquet examples/orders.parquet | json add $total = $qty * $amount | pick $total > /100/ | spec $customer 1 / spent / next $total next | console
+=> Ann spent 360 / Cam spent 400
+
+%% readme-arrow-orders-spent
+arrow examples/orders.arrow | json add $total = $qty * $amount | pick $total > /100/ | spec $customer 1 / spent / next $total next | console
+=> Ann spent 360 / Cam spent 400
+
+%% readme-arrow-orders-columns
+arrow examples/orders.arrow $customer $qty | spec $customer 1 / x/ next $qty next | console
+=> Ann x3 / Ben x1 / Cam x2
+
+%% readme-sqlite-orders-spent
+sqlite examples/orders.db orders | json add $total = $qty * $amount | pick $total > /100/ | spec $customer 1 / spent / next $total next | console
+=> Ann spent 360 / Cam spent 400
+
+%% readme-sqlite-orders-east-sql
+sqlite examples/orders.db /SELECT customer, amount FROM orders WHERE region = 'East'/ | spec $customer 1 / / next $amount next | console
+=> Ann 120 / Cam 200
+
+%% readme-excel-orders-spent
+excel examples/orders.xlsx | json add $total = $qty * $amount | pick $total > /100/ | spec $customer 1 / spent / next $total next | console
+=> Ann spent 360 / Cam spent 400
+
+%% readme-parquet-write-orders
+< examples/orders.csv | csv | parquet write orders-out.parquet | console
+skip: writes a host file; not a record assertion
+
+%% readme-arrow-write-orders
+< examples/orders.csv | csv | arrow write orders-out.arrow | console
+skip: writes a host file; not a record assertion
+
+%% readme-sqlite-write-orders
+< examples/orders.csv | csv | sqlite write orders-out.db orders | console
+skip: writes a host file; not a record assertion
+
+%% readme-excel-write-orders
+< examples/orders.csv | csv | excel write orders-out.xlsx | console
+skip: writes a host file; not a record assertion
+
+%% readme-gsheets-public-id
+gsheets YOUR_SHEET_ID | console
+skip: fetches a Google spreadsheet; not an offline record assertion
+
+%% readme-gsheets-public-url
+gsheets https://docs.google.com/spreadsheets/d/YOUR_SHEET_ID/edit | console
+skip: fetches a Google spreadsheet; not an offline record assertion
+
+%% readme-gsheets-token-env
+gsheets YOUR_SHEET_ID TOKEN ENV GOOGLE_SHEETS_TOKEN | console
+skip: fetches a Google spreadsheet; not an offline record assertion
+
+%% readme-gsheets-keyfile
+gsheets YOUR_SHEET_ID KEYFILE keys/sheets.json | console
+skip: fetches a Google spreadsheet; not an offline record assertion
+
+%% readme-gsheets-write-token
+< examples/orders.csv | csv | gsheets write YOUR_SHEET_ID TOKEN ENV GOOGLE_SHEETS_TOKEN | console
+skip: writes to Google Sheets; not an offline record assertion
+
+%% readme-gsheets-write-append
+< examples/orders.csv | csv | gsheets write YOUR_SHEET_ID APPEND TOKEN ENV GOOGLE_SHEETS_TOKEN | console
+skip: writes to Google Sheets; not an offline record assertion
+
+%% readme-gsheets-write-replace-keyfile
+< examples/orders.csv | csv | gsheets write YOUR_SHEET_ID REPLACE KEYFILE keys/sheets.json | console
+skip: writes to Google Sheets; not an offline record assertion
+
+%% readme-sales-rollup-excel
+excel examples/sales-rollup/sales.xlsx | console
+=> {"sold_on":"2026-12-20","shop":"Harbor Street","pastry":"Almond croissant","aisle":"Case","qty":4,"unit_price":5} / {"sold_on":"2026-12-20","shop":"Harbor Street","pastry":"Rye loaf","aisle":"Shelf","qty":2,"unit_price":7} / {"sold_on":"2026-12-20","shop":"Quay Side","pastry":"Almond croissant","aisle":"Case","qty":12,"unit_price":5} / {"sold_on":"2026-12-20","shop":"Quay Side","pastry":"Lemon tart","aisle":"Case","qty":3,"unit_price":6} / {"sold_on":"2026-12-21","shop":"Harbor Street","pastry":"Rye loaf","aisle":"Shelf","qty":1,"unit_price":7} / {"sold_on":"2026-12-21","shop":"Quay Side","pastry":"Pecan bun","aisle":"Case","qty":8,"unit_price":4} / {"sold_on":"2026-12-21","shop":"Harbor Street","pastry":"Lemon tart","aisle":"Case","qty":6,"unit_price":6} / {"sold_on":"2026-12-21","shop":"Quay Side","pastry":"Rye loaf","aisle":"Shelf","qty":4,"unit_price":7}
+
+%% readme-sales-rollup-large-lines
+excel examples/sales-rollup/sales.xlsx | json add $line_total = $qty * $unit_price | pick $line_total > /25/ | spec $shop 1 / / next $pastry next / / next $line_total next | console
+=> Quay Side Almond croissant 60 / Quay Side Pecan bun 32 / Harbor Street Lemon tart 36 / Quay Side Rye loaf 28
+
+%% readme-sales-rollup-sqlite-write
+excel examples/sales-rollup/sales.xlsx | json add $line_total = $qty * $unit_price | pick $line_total > /25/ | sqlite write examples/sales-rollup/out/sales.db lines REPLACE | console
+skip: writes a host file; not a record assertion
+
+%% readme-sales-rollup-arrow-write
+excel examples/sales-rollup/sales.xlsx | json add $line_total = $qty * $unit_price | pick $line_total > /25/ | arrow write examples/sales-rollup/out/sales.arrow | console
+skip: writes a host file; not a record assertion
+
+%% readme-sales-rollup-sqlite-sum
+sqlite examples/sales-rollup/out/sales.db #SELECT shop, SUM(line_total) AS total FROM lines GROUP BY shop ORDER BY shop# | spec $shop 1 / / next $total next | console
+skip: reads a generated database; runnable from examples/sales-rollup/README.md
+
+%% readme-sales-rollup-sqlite-lines
+sqlite examples/sales-rollup/out/sales.db lines | spec $shop 1 / / next $pastry next / / next $line_total next | console
+skip: reads a generated database; runnable from examples/sales-rollup/README.md
+
+%% readme-sales-rollup-arrow-read
+arrow examples/sales-rollup/out/sales.arrow | spec $shop 1 / / next $pastry next / / next $line_total next | console
+skip: reads a generated Arrow file; runnable from examples/sales-rollup/README.md
+
+%% readme-sales-rollup-gsheets-write
+sqlite examples/sales-rollup/out/sales.db #SELECT shop, SUM(line_total) AS total FROM lines GROUP BY shop ORDER BY shop# | gsheets write YOUR_SHEET_ID TOKEN ENV GOOGLE_SHEETS_TOKEN | console
+skip: writes to Google Sheets; not an offline record assertion
+
 
