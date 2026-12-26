@@ -2062,9 +2062,11 @@ The marina office was helpful and the slip was clean,5
 The fuel dock ran out of diesel on Saturday,2
 ```
 
-`{$review_text}` in the prompt is that field. `into $sentiment` keeps the
-original object and adds the reply. The sentiments in the block are a
-sample of the shape of the output; a live model writes its own labels.
+`{$review_text}` in the prompt is that field. `{record}` is the whole
+record. Any other `{` is copied as written, so a JSON example in the
+prompt stays as JSON. `into $sentiment` keeps the original object and
+adds the reply. The sentiments in the block are a sample of the shape of
+the output; a live model writes its own labels.
 
 ```text
 set AZURE_OPENAI_API_KEY=paste-the-key-here

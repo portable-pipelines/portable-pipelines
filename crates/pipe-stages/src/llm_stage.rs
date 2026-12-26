@@ -21,8 +21,15 @@ use crate::missing_field::{missing_field_message, MissingJsonField};
 
 const DEFAULT_TIMEOUT_SECS: u64 = 60;
 const DEFAULT_LIMIT: u64 = 1000;
-const JSON_SYSTEM: &str =
-    "Reply with JSON only. Use a JSON array of objects, or a single JSON object.";
+/// First-stage `json`: OpenAI-compatible JSON mode requires a top-level object,
+/// so we ask for a `records` array and unwrap it.
+const JSON_SYSTEM_FIRST: &str = concat!(
+    "Reply with JSON only. Put every generated object in a top-level array ",
+    "named records, as {\"records\":[{...}, ...]}. For a single object, use ",
+    "{\"records\":[{...}]}. Do not wrap the reply in markdown."
+);
+const JSON_SYSTEM_MIDDLE: &str =
+    "Reply with JSON only. Use a single JSON object. Do not wrap the reply in markdown.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Provider {
@@ -298,6 +305,7 @@ fn run_llm(ctx: &mut StageCtx, spec: LlmSpec) {
     let mut in_flight = 0usize;
     let mut eof = first;
     let mut first_sent = false;
+    let mut limit_hit = false;
     let mut pending: HashMap<u64, Pending> = HashMap::new();
     let mut results: HashMap<u64, Result<(HttpResponse, Redactor), HttpError>> = HashMap::new();
 
@@ -335,7 +343,7 @@ fn run_llm(ctx: &mut StageCtx, spec: LlmSpec) {
             spec.parallel
         };
 
-        while !eof && in_flight < cap {
+        while !eof && !limit_hit && in_flight < cap {
             if !ctx.output_connected(StreamId::PRIMARY)
                 && !ctx.output_connected(StreamId::SECONDARY)
             {
@@ -359,9 +367,8 @@ fn run_llm(ctx: &mut StageCtx, spec: LlmSpec) {
                         in_flight += 1;
                     }
                     Ok(Submit::Limit) => {
-                        ctx.fail(limit_message(spec.limit));
-                        worker.cancel();
-                        return;
+                        limit_hit = true;
+                        break;
                     }
                     Err(e) => {
                         ctx.fail(format!("LLM: {e}"));
@@ -395,14 +402,24 @@ fn run_llm(ctx: &mut StageCtx, spec: LlmSpec) {
             next_emit += 1;
             in_flight = in_flight.saturating_sub(1);
             progressed = true;
-            if !emit_result(ctx, &spec, first, meta, result) {
-                worker.cancel();
-                return;
+            match emit_result(ctx, &spec, first, meta, result) {
+                Emit::Stop => {
+                    worker.cancel();
+                    return;
+                }
+                Emit::Limit => limit_hit = true,
+                Emit::Continue => {}
             }
         }
 
-        if eof && in_flight == 0 {
+        if (eof || limit_hit) && in_flight == 0 {
             worker.cancel();
+            if limit_hit {
+                // The last reply still sits in the one-record slot. Wait until
+                // the consumer takes it; fail() would abort before that read.
+                wait_outputs_consumed(ctx);
+                ctx.fail(limit_message(spec.limit));
+            }
             return;
         }
         if !progressed {
@@ -422,6 +439,17 @@ enum Submit {
 
 fn limit_message(limit: u64) -> String {
     format!("LLM: LIMIT {limit} reached; another model call would be needed")
+}
+
+fn wait_outputs_consumed(ctx: &mut StageCtx) {
+    for stream in [StreamId::PRIMARY, StreamId::SECONDARY] {
+        if ctx.output_connected(stream) {
+            ctx.select_output(stream);
+            if ctx.wait_output().is_err() {
+                return;
+            }
+        }
+    }
 }
 
 fn consume_and_build(
@@ -455,7 +483,8 @@ fn build_job(
             value: HeaderValue::Literal("application/json".into()),
         });
     }
-    let body = request_body(spec, &user)?;
+    let first = !ctx.input_connected(StreamId::PRIMARY);
+    let body = request_body(spec, &user, first)?;
     Ok((
         Job {
             seq,
@@ -509,10 +538,13 @@ fn join_chat_completions(base: &str) -> String {
 }
 
 fn auth_headers(spec: &LlmSpec) -> Vec<Header> {
-    let var = spec
-        .key_env
-        .clone()
-        .or_else(|| spec.provider.default_key_var().map(str::to_string));
+    let var = spec.key_env.clone().or_else(|| {
+        if spec.endpoint.is_some() {
+            None
+        } else {
+            spec.provider.default_key_var().map(str::to_string)
+        }
+    });
     let Some(var) = var else {
         return Vec::new();
     };
@@ -529,9 +561,9 @@ fn auth_headers(spec: &LlmSpec) -> Vec<Header> {
     vec![header]
 }
 
-fn request_body(spec: &LlmSpec, user: &str) -> Result<Vec<u8>, String> {
+fn request_body(spec: &LlmSpec, user: &str, first: bool) -> Result<Vec<u8>, String> {
     let mut messages = Vec::new();
-    if let Some(sys) = combined_system(spec) {
+    if let Some(sys) = combined_system(spec, first) {
         messages.push(json!({"role": "system", "content": sys}));
     }
     messages.push(json!({"role": "user", "content": user}));
@@ -545,12 +577,21 @@ fn request_body(spec: &LlmSpec, user: &str) -> Result<Vec<u8>, String> {
     serde_json::to_vec(&body).map_err(|e| format!("cannot write request JSON ({e})"))
 }
 
-fn combined_system(spec: &LlmSpec) -> Option<String> {
-    match (&spec.system, spec.json) {
-        (Some(s), true) => Some(format!("{s}\n{JSON_SYSTEM}")),
-        (Some(s), false) => Some(s.clone()),
-        (None, true) => Some(JSON_SYSTEM.into()),
-        (None, false) => None,
+fn combined_system(spec: &LlmSpec, first: bool) -> Option<String> {
+    let json_sys = if spec.json {
+        Some(if first {
+            JSON_SYSTEM_FIRST
+        } else {
+            JSON_SYSTEM_MIDDLE
+        })
+    } else {
+        None
+    };
+    match (&spec.system, json_sys) {
+        (Some(s), Some(j)) => Some(format!("{s}\n{j}")),
+        (Some(s), None) => Some(s.clone()),
+        (None, Some(j)) => Some(j.to_string()),
+        (None, None) => None,
     }
 }
 
@@ -585,23 +626,36 @@ fn interpolate_template(
     while let Some(start) = rest.find('{') {
         out.push_str(&rest[..start]);
         let after = &rest[start + 1..];
-        let end = after
-            .find('}')
-            .ok_or_else(|| "unclosed { in prompt".to_string())?;
-        let name = &after[..end];
-        let value = if name == "record" {
-            rec.to_string_lossy()
-        } else if let Some(path) = parse_json_field_ref(name) {
-            field_display(ctx, rec, &path, name)?
+        if let Some(name) = placeholder_name(after) {
+            let value = if name == "record" {
+                rec.to_string_lossy()
+            } else {
+                let path = parse_json_field_ref(name).expect("placeholder_name checked $path");
+                field_display(ctx, rec, &path, name)?
+            };
+            out.push_str(&value);
+            rest = &after[name.len() + 1..];
+            had = true;
         } else {
-            return Err(format!("unrecognized placeholder {{{name}}}"));
-        };
-        out.push_str(&value);
-        rest = &after[end + 1..];
-        had = true;
+            out.push('{');
+            rest = after;
+        }
     }
     out.push_str(rest);
     Ok((out, had))
+}
+
+/// Text after `{`. A placeholder is `{record}` or `{$field}` (including nested
+/// paths). Any other `{` is copied as written, so a JSON example in the prompt
+/// stays as JSON.
+fn placeholder_name(after_open: &str) -> Option<&str> {
+    let end = after_open.find('}')?;
+    let name = &after_open[..end];
+    if name == "record" || parse_json_field_ref(name).is_some() {
+        Some(name)
+    } else {
+        None
+    }
 }
 
 fn field_display(
@@ -631,21 +685,43 @@ fn field_display(
     }
 }
 
+enum Emit {
+    Continue,
+    Stop,
+    Limit,
+}
+
+fn emit_ok(ok: bool) -> Emit {
+    if ok {
+        Emit::Continue
+    } else {
+        Emit::Stop
+    }
+}
+
 fn emit_result(
     ctx: &mut StageCtx,
     spec: &LlmSpec,
     first: bool,
     meta: Pending,
     result: Result<(HttpResponse, Redactor), HttpError>,
-) -> bool {
+) -> Emit {
     match result {
         Ok((resp, redactor)) => {
             if (200..300).contains(&resp.status) {
                 match chat_content(&resp.body) {
-                    Ok(content) => write_success(ctx, spec, first, &meta, content, &redactor),
+                    Ok(content) => {
+                        emit_ok(write_success(ctx, spec, first, &meta, content, &redactor))
+                    }
                     Err(e) => {
                         let msg = format!("LLM: {e}");
-                        write_failure(ctx, &meta, Some(resp.status), &msg, &redactor)
+                        emit_ok(write_failure(
+                            ctx,
+                            &meta,
+                            Some(resp.status),
+                            &msg,
+                            &redactor,
+                        ))
                     }
                 }
             } else {
@@ -656,17 +732,22 @@ fn emit_result(
                     resp.status
                 );
                 let msg = annotate_http_error(msg, &resp);
-                write_failure(ctx, &meta, Some(resp.status), &msg, &redactor)
+                emit_ok(write_failure(
+                    ctx,
+                    &meta,
+                    Some(resp.status),
+                    &msg,
+                    &redactor,
+                ))
             }
         }
         Err(err) => {
             let redactor = Redactor::new();
             let msg = format!("LLM: {}", err.message);
             if err.message.contains("LIMIT") {
-                ctx.fail(redactor.redact(&msg));
-                false
+                Emit::Limit
             } else {
-                write_failure(ctx, &meta, err.status, &msg, &redactor)
+                emit_ok(write_failure(ctx, &meta, err.status, &msg, &redactor))
             }
         }
     }
@@ -801,20 +882,42 @@ fn success_records(
 }
 
 fn json_first_records(parsed: Value) -> Result<Vec<Record>, String> {
-    match parsed {
-        Value::Array(items) => {
-            let mut out = Vec::with_capacity(items.len());
-            for item in items {
-                if !item.is_object() {
-                    return Err("json reply array must contain objects".into());
-                }
-                out.push(record_from_json_object(item)?);
-            }
-            Ok(out)
+    objects_from_first_json(parsed)?
+        .into_iter()
+        .map(record_from_json_object)
+        .collect()
+}
+
+fn objects_from_first_json(parsed: Value) -> Result<Vec<Value>, String> {
+    let items = match parsed {
+        Value::Array(items) => items,
+        Value::Object(map) => unwrap_object_records(map),
+        _ => {
+            return Err("json reply is not a JSON object or an array of objects".into());
         }
-        Value::Object(_) => Ok(vec![record_from_json_object(parsed)?]),
-        _ => Err("json reply is not a JSON object or an array of objects".into()),
+    };
+    if items.iter().any(|item| !item.is_object()) {
+        return Err("json reply array must contain objects".into());
     }
+    Ok(items)
+}
+
+/// OpenAI JSON mode returns a top-level object. Prefer `{"records":[...]}`.
+/// A single other key whose value is an array of objects is unwrapped too,
+/// so a model that names the array `customers` still yields one record each.
+/// Any other object is one record.
+fn unwrap_object_records(map: Map<String, Value>) -> Vec<Value> {
+    if let Some(Value::Array(items)) = map.get("records") {
+        return items.clone();
+    }
+    if map.len() == 1 {
+        if let Some(Value::Array(items)) = map.values().next() {
+            if items.is_empty() || items.iter().all(|i| i.is_object()) {
+                return items.clone();
+            }
+        }
+    }
+    vec![Value::Object(map)]
 }
 
 fn merge_json_reply(meta: &Pending, parsed: Value) -> Result<Vec<Record>, String> {
@@ -967,5 +1070,89 @@ mod tests {
     #[test]
     fn strip_fence() {
         assert_eq!(strip_json_fence("```json\n{\"a\":1}\n```"), "{\"a\":1}");
+    }
+
+    #[test]
+    fn placeholder_only_record_and_dollar_fields() {
+        assert_eq!(placeholder_name("record} rest"), Some("record"));
+        assert_eq!(placeholder_name("$review_text} x"), Some("$review_text"));
+        assert_eq!(placeholder_name("$address.city}"), Some("$address.city"));
+        assert_eq!(placeholder_name(r#""customer":"Ann"}"#), None);
+        assert_eq!(placeholder_name("record extra}"), None);
+        assert_eq!(placeholder_name(""), None);
+    }
+
+    #[test]
+    fn first_json_unwraps_records_wrapper() {
+        let v = json!({"records":[{"customer":"Ann"},{"customer":"Ben"}]});
+        let items = objects_from_first_json(v).unwrap();
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0]["customer"], "Ann");
+    }
+
+    #[test]
+    fn first_json_unwraps_single_key_array() {
+        let v = json!({"customers":[{"city":"Boston"},{"city":"Denver"}]});
+        let items = objects_from_first_json(v).unwrap();
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[1]["city"], "Denver");
+    }
+
+    #[test]
+    fn first_json_keeps_a_data_object() {
+        let v = json!({"customer":"Ann","city":"Boston"});
+        let items = objects_from_first_json(v).unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0]["city"], "Boston");
+    }
+
+    #[test]
+    fn first_json_accepts_a_bare_array() {
+        let v = json!([{"customer":"Ann"}]);
+        let items = objects_from_first_json(v).unwrap();
+        assert_eq!(items.len(), 1);
+    }
+
+    #[test]
+    fn endpoint_does_not_send_default_provider_key() {
+        let openai = parse_llm(&args(&[
+            "openai:gpt-4o-mini",
+            "/hi/",
+            "endpoint",
+            "http://127.0.0.1:9/v1",
+        ]))
+        .unwrap();
+        assert!(auth_headers(&openai).is_empty());
+        let azure = parse_llm(&args(&[
+            "azure:dep",
+            "/hi/",
+            "endpoint",
+            "http://127.0.0.1:9/v1",
+        ]))
+        .unwrap();
+        assert!(auth_headers(&azure).is_empty());
+        let with_key = parse_llm(&args(&[
+            "openai:gpt-4o-mini",
+            "/hi/",
+            "key",
+            "env",
+            "LOCAL_LLM_KEY",
+            "endpoint",
+            "http://127.0.0.1:9/v1",
+        ]))
+        .unwrap();
+        assert_eq!(auth_headers(&with_key).len(), 1);
+        let openai_default = parse_llm(&args(&["openai:gpt-4o-mini", "/hi/"])).unwrap();
+        assert_eq!(auth_headers(&openai_default).len(), 1);
+    }
+
+    #[test]
+    fn first_json_system_asks_for_records() {
+        let spec = parse_llm(&args(&["ollama:llama3.2", "/List/", "json"])).unwrap();
+        let sys = combined_system(&spec, true).unwrap();
+        assert!(sys.contains("records"), "{sys}");
+        let mid = combined_system(&spec, false).unwrap();
+        assert!(!mid.contains("records"), "{mid}");
+        assert!(mid.contains("JSON object"), "{mid}");
     }
 }

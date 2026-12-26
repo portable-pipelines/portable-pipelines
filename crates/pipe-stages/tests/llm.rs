@@ -60,11 +60,11 @@ fn sink(out: Rc<RefCell<Vec<String>>>) -> Box<dyn FnOnce(&mut StageCtx)> {
     })
 }
 
-fn try_run_llm_args(
+fn run_llm_args_outcome(
     records: &[&str],
     args: Vec<String>,
     secondary: bool,
-) -> Result<(Vec<String>, Vec<String>), String> {
+) -> (Result<(), String>, Vec<String>, Vec<String>) {
     let reg = StageRegistry::default();
     let primary = Rc::new(RefCell::new(Vec::new()));
     let secondary_out = Rc::new(RefCell::new(Vec::new()));
@@ -78,10 +78,19 @@ fn try_run_llm_args(
         let sink_s = b.add_stage("s", sink(Rc::clone(&secondary_out)));
         b.connect(stage, StreamId::SECONDARY, sink_s, StreamId::PRIMARY);
     }
-    b.run().map_err(|e| e.to_string())?;
+    let run = b.run().map(|_| ()).map_err(|e| e.to_string());
     let p = primary.borrow().clone();
     let s = secondary_out.borrow().clone();
-    Ok((p, s))
+    (run, p, s)
+}
+
+fn try_run_llm_args(
+    records: &[&str],
+    args: Vec<String>,
+    secondary: bool,
+) -> Result<(Vec<String>, Vec<String>), String> {
+    let (run, p, s) = run_llm_args_outcome(records, args, secondary);
+    run.map(|()| (p, s))
 }
 
 fn run_llm_args(
@@ -173,10 +182,65 @@ fn first_stage_json_array() {
     assert_eq!(b["city"], "Denver");
     let body = req_json(&srv.log()[0]);
     assert_eq!(body["response_format"]["type"], "json_object");
-    assert!(body["messages"][0]["content"]
-        .as_str()
-        .unwrap()
-        .contains("JSON"));
+    let sys = body["messages"][0]["content"].as_str().unwrap();
+    assert!(sys.contains("JSON"), "{sys}");
+    assert!(sys.contains("records"), "{sys}");
+}
+
+#[test]
+fn first_stage_json_unwraps_records_wrapper() {
+    let srv = MockServer::spawn(|req, _| {
+        if req.path == "/v1/chat/completions" {
+            chat_ok(
+                r#"{"records":[{"customer":"Ann","city":"Boston"},{"customer":"Ben","city":"Denver"}]}"#,
+            )
+        } else {
+            MockResponse::status(404)
+        }
+    });
+    let ep = srv.url("/v1");
+    let out = run_spec_collect(&format!(
+        "llm openai:gpt-4o-mini /List customers/ json endpoint {ep}"
+    ));
+    assert_eq!(out.len(), 2, "{out:?}");
+    let a: Value = serde_json::from_str(&out[0]).unwrap();
+    let b: Value = serde_json::from_str(&out[1]).unwrap();
+    assert_eq!(a["customer"], "Ann");
+    assert_eq!(b["city"], "Denver");
+}
+
+#[test]
+fn first_stage_json_unwraps_single_key_array() {
+    let srv = MockServer::spawn(|req, _| {
+        if req.path == "/v1/chat/completions" {
+            chat_ok(r#"{"customers":[{"customer":"Ann"},{"customer":"Ben"}]}"#)
+        } else {
+            MockResponse::status(404)
+        }
+    });
+    let ep = srv.url("/v1");
+    let out = run_spec_collect(&format!(
+        "llm azure:my-deployment /List customers/ json endpoint {ep}"
+    ));
+    assert_eq!(out.len(), 2, "{out:?}");
+}
+
+#[test]
+fn first_stage_json_wrapper_with_one_object() {
+    let srv = MockServer::spawn(|req, _| {
+        if req.path == "/v1/chat/completions" {
+            chat_ok(r#"{"records":[{"customer":"Ann","city":"Boston"}]}"#)
+        } else {
+            MockResponse::status(404)
+        }
+    });
+    let ep = srv.url("/v1");
+    let out = run_spec_collect(&format!(
+        "llm ollama:llama3.2 /One customer/ json endpoint {ep}"
+    ));
+    assert_eq!(out.len(), 1, "{out:?}");
+    let v: Value = serde_json::from_str(&out[0]).unwrap();
+    assert_eq!(v["customer"], "Ann");
 }
 
 #[test]
@@ -519,7 +583,7 @@ fn limit_fails_when_another_call_is_needed() {
         })
     };
     let ep = srv.url("/v1");
-    let err = try_run_llm_args(
+    let (run, p, _) = run_llm_args_outcome(
         &["a", "b", "c"],
         vec![
             "ollama:llama3.2".into(),
@@ -530,11 +594,57 @@ fn limit_fails_when_another_call_is_needed() {
             ep,
         ],
         false,
-    )
-    .unwrap_err();
+    );
+    let err = run.unwrap_err();
     assert!(err.contains("LIMIT"), "{err}");
     assert!(err.contains("another model call"), "{err}");
     assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 2);
+    assert_eq!(p, vec!["x".to_string(), "x".to_string()]);
+}
+
+#[test]
+fn limit_writes_in_flight_results_in_order() {
+    let hits = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let srv = {
+        let hits = std::sync::Arc::clone(&hits);
+        MockServer::spawn(move |req, _| {
+            if req.path == "/v1/chat/completions" {
+                hits.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let body = req_json(req);
+                let user = body["messages"]
+                    .as_array()
+                    .and_then(|m| m.last())
+                    .and_then(|m| m["content"].as_str())
+                    .unwrap_or("");
+                if user.contains("slow") {
+                    chat_ok("slow").delayed(Duration::from_millis(80))
+                } else {
+                    chat_ok("fast")
+                }
+            } else {
+                MockResponse::status(404)
+            }
+        })
+    };
+    let ep = srv.url("/v1");
+    let (run, p, _) = run_llm_args_outcome(
+        &["slow", "fast", "dropped"],
+        vec![
+            "ollama:llama3.2".into(),
+            "/{record}/".into(),
+            "parallel".into(),
+            "2".into(),
+            "limit".into(),
+            "2".into(),
+            "endpoint".into(),
+            ep,
+        ],
+        false,
+    );
+    let err = run.unwrap_err();
+    assert!(err.contains("LIMIT"), "{err}");
+    assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 2);
+    assert_eq!(p, vec!["slow".to_string(), "fast".to_string()]);
 }
 
 #[test]
@@ -804,11 +914,63 @@ fn documented_examples_parse() {
     let specs = [
         r#"llm ollama:llama3.2 /List five fictional customers with city and total/ json | console"#,
         r#"< examples\reviews.csv | csv | llm azure:my-deployment /Rate the sentiment of this review: {$review_text}/ into $sentiment | console"#,
-        r#"llm openai:gpt-4o-mini /hello/ key env OPENAI_API_KEY endpoint http://127.0.0.1:11434/v1"#,
+        r#"llm ollama:llama3.2 /Say hello in one line/ endpoint http://127.0.0.1:11434/v1"#,
+        r#"llm openai:local-model /Say hello in one line/ key env LOCAL_LLM_KEY endpoint http://127.0.0.1:8080/v1"#,
     ];
     for spec in specs {
         parse_pipeline(spec).unwrap_or_else(|e| panic!("parse {spec:?}: {e}"));
     }
+}
+
+#[test]
+fn literal_json_in_prompt_is_kept() {
+    let srv = MockServer::spawn(|req, _| {
+        if req.path == "/v1/chat/completions" {
+            let body = req_json(req);
+            let user = body["messages"]
+                .as_array()
+                .and_then(|m| m.last())
+                .and_then(|m| m["content"].as_str())
+                .unwrap_or("")
+                .to_string();
+            chat_ok(&user)
+        } else {
+            MockResponse::status(404)
+        }
+    });
+    let ep = srv.url("/v1");
+    let rec = r#"{"review_text":"Great slip"}"#;
+    let (p, _) = run_llm_args(
+        &[rec],
+        vec![
+            "ollama:llama3.2".into(),
+            r#"/Return objects like {"customer":"Ann","city":"Boston"} for {$review_text}/"#.into(),
+            "endpoint".into(),
+            ep,
+        ],
+        false,
+    );
+    assert_eq!(
+        p[0],
+        r#"Return objects like {"customer":"Ann","city":"Boston"} for Great slip"#
+    );
+}
+
+#[test]
+fn custom_endpoint_does_not_send_openai_key() {
+    let srv = MockServer::spawn(|req, _| {
+        if req.path == "/v1/chat/completions" {
+            chat_ok("ok")
+        } else {
+            MockResponse::status(404)
+        }
+    });
+    let ep = srv.url("/v1");
+    with_key("OPENAI_API_KEY", "should-not-send", || {
+        let out = run_spec_collect(&format!("llm openai:gpt-4o-mini /hi/ endpoint {ep}"));
+        assert_eq!(out, vec!["ok"]);
+        assert!(header(&srv.log()[0], "authorization").is_empty());
+    });
 }
 
 #[test]

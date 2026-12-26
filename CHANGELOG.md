@@ -16,18 +16,23 @@ workspace version in `Cargo.toml`.
   OpenAI-compatible chat completions API. OpenAI reads `OPENAI_API_KEY`.
   Azure reads `AZURE_OPENAI_API_KEY` and `AZURE_OPENAI_ENDPOINT` (Azure
   OpenAI v1 API). Ollama defaults to `http://localhost:11434/v1` and
-  needs no key. `ENDPOINT url` selects another OpenAI-compatible host.
-  Literal keys on the command line are rejected. Keys never appear in
-  errors, traces, or GUI output. As the first stage it makes one call
-  and writes one record per line, or one JSON object per record with
-  `json`. Later in a pipeline it makes one call per record.
-  `{$field}` and `{record}` fill the prompt; with no placeholder the
-  input record is appended. Default middle-stage output replaces the
-  record. `into $field` keeps the object and adds the reply.
-  `json` merges object fields into the input. `PARALLEL n` reuses the
-  HTTP worker pool and writes in input order. `LIMIT n` defaults to
-  1000 and counts retries; a further call fails rather than dropping
-  records. Failures go to the secondary output. Tests use
+  needs no key. `ENDPOINT url` selects another OpenAI-compatible host
+  and does not send `OPENAI_API_KEY` or `AZURE_OPENAI_API_KEY`; pass
+  `KEY ENV` if that host needs its own key. Literal keys on the command
+  line are rejected. Keys never appear in errors, traces, or GUI output.
+  As the first stage it makes one call and writes one record per line.
+  With `json` it asks for `{"records":[...]}` so OpenAI JSON mode still
+  yields one record per generated object; a bare array, a single object,
+  or another single-key array wrapper are accepted too. Later in a
+  pipeline it makes one call per record. `{$field}` and `{record}` fill
+  the prompt; any other `{` is copied as written so a JSON example stays
+  in the prompt. With no placeholder the input record is appended.
+  Default middle-stage output replaces the record. `into $field` keeps
+  the object and adds the reply. `json` merges object fields into the
+  input. `PARALLEL n` reuses the HTTP worker pool and writes in input
+  order. `LIMIT n` defaults to 1000 and counts retries; paid-for replies
+  are written in order, then a further call fails rather than dropping
+  those records. Failures go to the secondary output. Tests use
   `pipe-net`'s mock server. User page:
   [docs/outside-world.md](docs/outside-world.md).
 

@@ -175,27 +175,37 @@ points at another OpenAI-compatible root, such as
 `http://127.0.0.1:11434/v1`. Requests go to `{url}/chat/completions`. If
 the url already ends with `/chat/completions`, it is used as-is.
 
+`ENDPOINT` does not send `OPENAI_API_KEY` or `AZURE_OPENAI_API_KEY`. Those
+keys stay with that provider's own host. If the other host needs a key,
+pass `KEY ENV` (or `TOKEN ENV`) with a variable that holds that host's
+key, not the provider's production key. Ollama still needs no key unless
+you pass one.
+
 `KEY ENV variable` or `TOKEN ENV variable` names another environment
 variable for the key. A literal key on the command line is rejected. Key
 values never appear in messages, the trace, or the GUI Records pane.
 
-`set OPENAI_API_KEY=paste-the-key-here` before a command that reads it.
-Azure needs `AZURE_OPENAI_API_KEY` and `AZURE_OPENAI_ENDPOINT` (the
-resource root, for example `https://myres.openai.azure.com`). Ollama
-needs no key.
+`set OPENAI_API_KEY=paste-the-key-here` before a command that talks to
+OpenAI's own host. Azure on its own host needs `AZURE_OPENAI_API_KEY` and
+`AZURE_OPENAI_ENDPOINT` (the resource root, for example
+`https://myres.openai.azure.com`). Ollama needs no key.
 
 ### What the operands do
 
 The prompt is a delimited string (`/text/`). `{$field}` inside it is
 replaced by that field, including nested paths such as `$address.city`,
 following the field-path rules in [json-and-fields.md](json-and-fields.md).
-`{record}` inserts the whole record. If the prompt has no placeholder, the
-input record is appended after a newline.
+`{record}` inserts the whole record. Any other `{` is copied as written,
+so a JSON example such as `{"customer":"Ann","city":"Boston"}` stays in
+the prompt. You can mix the two, as in `Return objects like {"customer":"Ann"} for {$review_text}`. If the prompt has no placeholder, the input record
+is appended after a newline.
 
 As the first stage, `LLM` makes one call and writes the reply as one
-record per line. With `json`, it asks for JSON and writes one record per
-JSON object: an array of objects, or a single object. A fenced JSON block
-is accepted.
+record per line. With `json`, it asks the model for a JSON object
+`{"records":[...]}` (OpenAI JSON mode needs a top-level object) and
+writes one record per object in that array. A bare array of objects, a
+single object, or another wrapper whose only field is an array of objects
+are accepted too. A fenced JSON block is accepted.
 
 Later in a pipeline, the default is to write the reply in place of the
 input record, as one record. `into $field` keeps the original JSON object
@@ -227,13 +237,17 @@ blocked.
 
 `LIMIT n` caps the number of model calls in one run, including retries.
 The default is 1000. If another call would be needed after that, the stage
-fails with a clear error rather than dropping records.
+writes the replies it already paid for, in input order, then fails with a
+clear error rather than dropping those records.
 
 ### Five fictional customers as JSON objects
 
 This first-stage pipeline asks Ollama for JSON and prints one object per
-line. The model is running on this machine. The block below is a sample of
-the shape of the output; a live model writes its own customers.
+line. The stage asks the model for `{"records":[...]}` and unwraps that
+array, so OpenAI and Azure JSON mode (a top-level object) still yield one
+record per customer. The model is running on this machine. The block
+below is a sample of the shape of the output; a live model writes its own
+customers.
 
 ```text
 pipe "llm ollama:llama3.2 /List five fictional customers with city and total/ json | console"
@@ -275,12 +289,21 @@ pipe "< examples\reviews.csv | csv | llm azure:my-deployment /Rate the sentiment
 
 ### Another OpenAI-compatible host
 
-`ENDPOINT` points `openai:` at a local server. `KEY ENV` reads the key
-when each request is sent.
+`ENDPOINT` points the request at another host. It does not send
+`OPENAI_API_KEY` or `AZURE_OPENAI_API_KEY`. Ollama on this machine needs
+no key:
 
 ```text
-set OPENAI_API_KEY=paste-the-key-here
-pipe "llm openai:gpt-4o-mini /Say hello in one line/ key env OPENAI_API_KEY endpoint http://127.0.0.1:11434/v1 | console"
+pipe "llm ollama:llama3.2 /Say hello in one line/ endpoint http://127.0.0.1:11434/v1 | console"
+```
+
+If that host needs its own key, pass `KEY ENV` with a variable for that
+host. Do not point `ENDPOINT` at a local server and pass
+`OPENAI_API_KEY`.
+
+```text
+set LOCAL_LLM_KEY=paste-the-key-here
+pipe "llm openai:local-model /Say hello in one line/ key env LOCAL_LLM_KEY endpoint http://127.0.0.1:8080/v1 | console"
 ```
 
 The GUI lists LLM under Device drivers, next to HTTP. It has one input and
