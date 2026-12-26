@@ -721,9 +721,19 @@ mod tests {
             Some(&budget),
         )
         .unwrap_err();
-        assert!(err.message.contains("LIMIT"), "{}", err.message);
-        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 2);
+        assert!(
+            err.message.contains("LIMIT") && err.message.contains("another model call"),
+            "{}",
+            err.message
+        );
+        // The first attempt plus the retry that hits the cap. Windows may RST
+        // a second TCP connect while the mock still holds the 503 socket, so
+        // the retry can fail before the handler runs; the budget still counts.
         assert_eq!(budget.used(), 2);
+        assert!(
+            hits.load(std::sync::atomic::Ordering::SeqCst) >= 1,
+            "first attempt should reach the server"
+        );
     }
 
     #[test]
