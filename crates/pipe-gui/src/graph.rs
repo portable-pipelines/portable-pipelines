@@ -972,6 +972,7 @@ pub fn is_file_stage_verb(verb: &str) -> bool {
             | "PARQUET"
             | "ARROW"
             | "SQLITE"
+            | "EXCEL"
     )
 }
 
@@ -2680,6 +2681,7 @@ mod tests {
         assert!(is_file_stage_verb("PARQUET"));
         assert!(is_file_stage_verb("ARROW"));
         assert!(is_file_stage_verb("SQLITE"));
+        assert!(is_file_stage_verb("EXCEL"));
         assert!(!is_file_stage_verb("json"));
     }
 

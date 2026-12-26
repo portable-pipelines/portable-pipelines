@@ -884,6 +884,8 @@ mod tests {
         assert!(groups[0].1.iter().any(|e| e.name == "ARROW"));
         #[cfg(feature = "sqlite")]
         assert!(groups[0].1.iter().any(|e| e.name == "SQLITE"));
+        #[cfg(feature = "excel")]
+        assert!(groups[0].1.iter().any(|e| e.name == "EXCEL"));
         assert!(groups[1].1.iter().any(|e| e.name == "LOCATE"));
         assert!(groups[2].1.iter().any(|e| e.name == "UNTAG"));
         assert!(groups[2].1.iter().any(|e| e.name == "HTMLDECODE"));

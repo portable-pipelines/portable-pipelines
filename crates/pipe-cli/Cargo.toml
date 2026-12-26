@@ -17,11 +17,12 @@ name = "pipe"
 path = "src/main.rs"
 
 [features]
-default = ["http", "parquet", "arrow", "sqlite"]
+default = ["http", "parquet", "arrow", "sqlite", "excel"]
 http = ["pipe-stages/http"]
 parquet = ["pipe-stages/parquet"]
 arrow = ["pipe-stages/arrow"]
 sqlite = ["pipe-stages/sqlite"]
+excel = ["pipe-stages/excel"]
 
 [dependencies]
 pipe-core = { workspace = true }

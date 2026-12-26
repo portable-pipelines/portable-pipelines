@@ -277,4 +277,6 @@ pub fn register_builtins(r: &mut StageRegistry) {
     r.register("ARROW", |a| builtins::arrow(a));
     #[cfg(feature = "sqlite")]
     r.register("SQLITE", |a| builtins::sqlite(a));
+    #[cfg(feature = "excel")]
+    r.register("EXCEL", |a| builtins::excel(a));
 }

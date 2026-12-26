@@ -60,6 +60,8 @@ pub fn check_stage_operands(verb: &str, raw: &str) -> Option<Result<(), String>>
         "ARROW" => Some(crate::arrow_stage::check_arrow(&args)),
         #[cfg(feature = "sqlite")]
         "SQLITE" => Some(crate::sqlite_stage::check_sqlite(&args)),
+        #[cfg(feature = "excel")]
+        "EXCEL" => Some(crate::excel_stage::check_excel(&args)),
         "UNTAG" => Some(crate::html::check_untag(&args)),
         "HTMLDECODE" => Some(crate::html::check_htmldecode(&args)),
         "HTMLENCODE" => Some(crate::html::check_htmlencode(&args)),
@@ -227,6 +229,26 @@ mod tests {
         err_contains("SQLITE", "write out.db", "table");
         err_contains("SQLITE", "write out.db orders SNAPPY", "APPEND or REPLACE");
         err_contains("SQLITE", "write out.db orders APPEND extra", "unrecognized");
+    }
+
+    #[cfg(feature = "excel")]
+    #[test]
+    fn excel_operands() {
+        ok("EXCEL", "orders.xlsx");
+        ok("EXCEL", "orders.xlsx SHEET orders");
+        ok("EXCEL", "/tmp/x.xlsx SHEET 1 RANGE A1:C10 NOHEADERS");
+        ok("excel", "\"my file.xlsx\" sheet west");
+        ok("EXCEL", "write out.xlsx");
+        ok("EXCEL", "WRITE out.xlsx SHEET orders");
+        ok("excel", "write /tmp/x.xlsx sheet west");
+        err_contains("EXCEL", "", "path is required");
+        err_contains("EXCEL", "orders.xlsx extra", "unrecognized");
+        err_contains("EXCEL", "orders.xlsx SHEET", "SHEET needs");
+        err_contains("EXCEL", "orders.xlsx RANGE", "RANGE needs");
+        err_contains("EXCEL", "orders.xlsx RANGE nope", "invalid RANGE");
+        err_contains("EXCEL", "write", "path");
+        err_contains("EXCEL", "write out.xlsx SNAPPY", "unrecognized");
+        err_contains("EXCEL", "write out.xlsx SHEET", "SHEET needs");
     }
 
     #[cfg(feature = "http")]

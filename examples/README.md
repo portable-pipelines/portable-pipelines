@@ -45,6 +45,8 @@ pipe "arrow examples\orders.arrow | json add $total = $qty * $amount | pick $tot
 pipe "< examples\orders.csv | csv | arrow write orders-out.arrow | console"
 pipe "sqlite examples\orders.db orders | json add $total = $qty * $amount | pick $total > /100/ | spec $customer 1 / spent / next $total next | console"
 pipe "< examples\orders.csv | csv | sqlite write orders-out.db orders | console"
+pipe "excel examples\orders.xlsx | json add $total = $qty * $amount | pick $total > /100/ | spec $customer 1 / spent / next $total next | console"
+pipe "< examples\orders.csv | csv | excel write orders-out.xlsx | console"
 pipe "< examples\library.json | spec $books.0.title 1 | console"
 pipe "< examples\library.json | json split $books | spec $title 1 | console"
 pipe "< examples\libs.jsonl | pick $branch == /Harbor/ | json split $books | json collect $books | console"
@@ -78,6 +80,8 @@ Linux and macOS, from the folder that contains `pipe`:
 ./pipe '< examples/orders.csv | csv | arrow write orders-out.arrow | console'
 ./pipe 'sqlite examples/orders.db orders | json add $total = $qty * $amount | pick $total > /100/ | spec $customer 1 / spent / next $total next | console'
 ./pipe '< examples/orders.csv | csv | sqlite write orders-out.db orders | console'
+./pipe 'excel examples/orders.xlsx | json add $total = $qty * $amount | pick $total > /100/ | spec $customer 1 / spent / next $total next | console'
+./pipe '< examples/orders.csv | csv | excel write orders-out.xlsx | console'
 ./pipe '< examples/library.json | spec $books.0.title 1 | console'
 ./pipe '< examples/library.json | json split $books | spec $title 1 | console'
 ./pipe '< examples/libs.jsonl | pick $branch == /Harbor/ | json split $books | json collect $books | console'
@@ -112,6 +116,7 @@ The JUXTAPOSE example shows how to add the owning USER to each MDISK line. STRFI
 - `orders.parquet`: the same three sales rows as a Parquet file, for the `PARQUET` reader example. `parquet write` can rebuild a file like this from `orders.csv`. Spark writes a folder instead of one file; `tests/fixtures/orders-spark` is that CSV after `partitionBy("region")`, and `parquet` reads the folder directly.
 - `orders.arrow`: the same three sales rows as an Arrow IPC file, for the `ARROW` reader example. `arrow write` can rebuild a file like this from `orders.csv`.
 - `orders.db`: the same three sales rows as a SQLite database with an `orders` table, for the `SQLITE` reader example. `sqlite write` can rebuild a file like this from `orders.csv`.
+- `orders.xlsx`: the same three sales rows as an Excel workbook, for the `EXCEL` reader example. `excel write` can rebuild a file like this from `orders.csv`.
 - `cities.csv`: city, latitude, and longitude for the `HTTP` example
 - `tickets.jsonl`: two help-desk tickets for the `HTTP` POST example
 - `page.html`: a tiny HTML snippet for `UNTAG` and `HTMLDECODE`

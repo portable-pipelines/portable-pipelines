@@ -32,6 +32,10 @@ mod delay;
 mod digest;
 mod duplicate;
 mod elastic;
+#[cfg(feature = "excel")]
+mod excel_stage;
+#[cfg(feature = "excel")]
+mod excel_write;
 mod eofback;
 mod escape;
 mod fanintwo;

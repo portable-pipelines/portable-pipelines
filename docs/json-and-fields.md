@@ -1,4 +1,4 @@
-# JSON rows, CSV, Parquet, Arrow, and SQLite
+# JSON rows, CSV, Parquet, Arrow, SQLite, and Excel
 
 This page teaches you how to work with named fields in Portable Pipelines.
 When a record is a JSON object, you can pick a field by name, filter on it,
@@ -19,7 +19,8 @@ Here is how the page is laid out, so you can jump to what you need:
 4. Reading and writing a Parquet file.
 5. Reading and writing an Arrow IPC file or stream.
 6. Reading and writing a SQLite file.
-7. Using a field in SORT, LOCATE, CHANGE, COLLATE, and LOOKUP, then a longer
+7. Reading and writing an Excel workbook.
+8. Using a field in SORT, LOCATE, CHANGE, COLLATE, and LOOKUP, then a longer
    walkthrough of nested documents (library branches that each hold a
    `books` array).
 
@@ -29,6 +30,7 @@ Sample files live next to the binary in a clone:
 - [`examples/orders.parquet`](../examples/orders.parquet): the same three sales rows as a Parquet file
 - [`examples/orders.arrow`](../examples/orders.arrow): the same three sales rows as an Arrow IPC file
 - [`examples/orders.db`](../examples/orders.db): the same three sales rows as a SQLite database with an `orders` table
+- [`examples/orders.xlsx`](../examples/orders.xlsx): the same three sales rows as an Excel workbook
 - [`examples/library.json`](../examples/library.json): one library branch with a `books` array
 - [`examples/catalog.json`](../examples/catalog.json): a pretty-printed array of customers
 - [`examples/quoted.csv`](../examples/quoted.csv): a comma and a quote inside fields
@@ -1731,6 +1733,135 @@ Drop it at the start of a graph to read a table or a query, or after
 another stage and add `write` plus a path and a table name to write a
 file. It has one input and one output; the output connection is optional
 on WRITE.
+
+---
+
+## Excel
+
+```text
+excel examples\orders.xlsx
+excel examples\orders.xlsx SHEET orders
+excel examples\orders.xlsx SHEET 1 RANGE A1:D4
+excel examples\orders.xlsx NOHEADERS
+excel write orders-out.xlsx
+excel write orders-out.xlsx SHEET orders
+```
+
+`EXCEL` reads a workbook and writes one JSON object record per row. It
+opens the path itself, so it must be the first stage. After that, the
+same `$field` paths you use after `csv` work here: `$customer`,
+`$amount`, and `$books.0.title`. The reader accepts `.xlsx`, `.xls`,
+`.xlsb`, and `.ods`.
+
+Give `SHEET` and a worksheet name to pick that sheet by exact name. A
+numeric token is a 1-based sheet index, unless a sheet of that exact
+name exists, in which case the name wins. When SHEET is omitted, the
+first worksheet is used. Give `RANGE` and an A1 range such as `A1:D10`
+to read only those cells. A single cell such as `B2` is that cell
+alone. Dollar signs in `$A$1:$C$10` are allowed.
+
+The first row of the sheet, or of the range, supplies JSON field names.
+A blank header cell becomes `colN`, where N is the 1-based column in
+that sheet or range. If two header cells share a name, the first keeps
+it and later ones become `qty_2`, `qty_3`, and so on. `NOHEADERS` skips
+that and names every column `col1`, `col2`, `col3`, and so on.
+
+`examples\orders.xlsx` holds the same three sales rows as
+`examples\orders.csv` (`customer`, `amount`, `region`, `qty`). Run this to
+see those objects:
+
+```text
+pipe "excel examples\orders.xlsx | console"
+```
+
+```text
+{"customer":"Ann","amount":120,"region":"East","qty":3}
+{"customer":"Ben","amount":80,"region":"West","qty":1}
+{"customer":"Cam","amount":200,"region":"East","qty":2}
+```
+
+The rest of the walkthrough is the same as CSV. This command keeps the rows
+whose line total is greater than 100:
+
+```text
+pipe "excel examples\orders.xlsx | json add $total = $qty * $amount | pick $total > /100/ | spec $customer 1 / spent / next $total next | console"
+```
+
+```text
+Ann spent 360
+Cam spent 400
+```
+
+Integers and finite floats stay JSON numbers. A whole float such as
+`120.0` becomes the integer `120`, so `$amount` compares the same way it
+does after `csv`. NaN and infinity become null. Booleans stay JSON
+booleans. Strings stay strings. An Excel date is `YYYY-MM-DD`. An Excel
+datetime is `YYYY-MM-DDTHH:MM:SS`, and a non-zero millisecond is kept as
+a fraction. An Excel duration is an ISO-8601 duration such as `PT1H30M`.
+Empty cells become null. An Excel error cell such as `#DIV/0!` or
+`#N/A` becomes that string, so you can see it in `$field` stages.
+
+A missing or unreadable file, a missing sheet, or an invalid RANGE fails
+the stage with a clear message.
+
+### EXCEL WRITE
+
+`excel write` reads JSON object records and writes an `.xlsx` workbook.
+It must not be the first stage. When its primary output is connected,
+each record is copied through, the same way `>` copies through. Give
+`SHEET` and a name to set the worksheet; `Sheet1` is the default.
+
+Column order is the order keys first appear, across every incoming
+record. A later record that adds a field extends the sheet to the
+right. A later record that omits a field writes a blank cell. Nested
+arrays and objects become compact JSON strings. JSON null and a missing
+key are blank cells. Numbers, booleans, and strings stay those Excel
+types.
+
+An empty input stream still writes a valid workbook with the named
+sheet and no header row.
+
+This command reads the sales CSV, writes an Excel file, and prints the
+same JSON objects:
+
+```text
+pipe "< examples\orders.csv | csv | excel write orders-out.xlsx | console"
+```
+
+```text
+{"customer":"Ann","amount":120,"region":"East","qty":3}
+{"customer":"Ben","amount":80,"region":"West","qty":1}
+{"customer":"Cam","amount":200,"region":"East","qty":2}
+```
+
+Read that file back with the EXCEL reader:
+
+```text
+pipe "excel orders-out.xlsx | console"
+```
+
+```text
+{"customer":"Ann","amount":120,"region":"East","qty":3}
+{"customer":"Ben","amount":80,"region":"West","qty":1}
+{"customer":"Cam","amount":200,"region":"East","qty":2}
+```
+
+Plain text is not a JSON object, so WRITE fails:
+
+```text
+pipe "< examples\notes.txt | excel write notes.xlsx | hole"
+```
+
+```text
+PIPE: EXCEL WRITE: record is not a JSON object
+... Issued from stage 2 of pipeline 1
+... Running "excel write notes.xlsx"
+```
+
+The GUI lists EXCEL under Device drivers, next to PARQUET, ARROW, and
+SQLITE. Drop it at the start of a graph to read a workbook, or after
+another stage and add `write` plus a path to write a file. It has one
+input and one output; the output connection is optional on WRITE.
 
 ---
 

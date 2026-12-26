@@ -1,0 +1,33 @@
+# EXCEL reader. Each row is one JSON object. Must be first.
+
+%% excel-orders-json-add
+excel examples/orders.xlsx | json add $total = $qty * $amount | pick $total > /100/ | spec $customer 1 / spent / next $total next | console
+=> Ann spent 360 / Cam spent 400
+
+%% excel-orders-raw
+excel examples/orders.xlsx | take 1 | console
+=> {"customer":"Ann","amount":120,"region":"East","qty":3}
+
+%% excel-sheet-orders
+excel examples/orders.xlsx SHEET orders | take 1 | spec $customer 1 | console
+=> Ann
+
+%% excel-take
+excel examples/orders.xlsx | take 1 | spec $customer 1 | console
+=> Ann
+
+%% excel-must-be-first
+literal x | excel examples/orders.xlsx | hole
+=> error: must be a first stage
+
+%% excel-missing-file
+excel examples/no-such-orders.xlsx | hole
+=> error: file read
+
+%% excel-write-must-not-be-first
+excel write /tmp/portable-pipelines-excel-write-first.xlsx | hole
+=> error: must not be a first
+
+%% excel-write-not-object
+literal hello | excel write /tmp/portable-pipelines-excel-write-plain.xlsx | hole
+=> error: not a JSON object

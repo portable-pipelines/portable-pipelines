@@ -60,9 +60,10 @@ GETFILES does for a missing file.
 | `parquet` | on | the `PARQUET` reader and writer, in `pipe-stages`, `pipe-cli`, and `pipe-gui` |
 | `arrow` | on | the `ARROW` reader and writer, in `pipe-stages`, `pipe-cli`, and `pipe-gui` |
 | `sqlite` | on | the `SQLITE` reader and writer, in `pipe-stages`, `pipe-cli`, and `pipe-gui` |
+| `excel` | on | the `EXCEL` reader and writer, in `pipe-stages`, `pipe-cli`, and `pipe-gui` |
 
-Release archives and `pipe-gui` ship with `http`, `parquet`, `arrow`, and `sqlite` on. A build can
-leave them out with `--no-default-features`. `cargo build -p pipe-cli --no-default-features --features http` keeps HTTP and drops Parquet, Arrow, and SQLite.
+Release archives and `pipe-gui` ship with `http`, `parquet`, `arrow`, `sqlite`, and `excel` on. A build can
+leave them out with `--no-default-features`. `cargo build -p pipe-cli --no-default-features --features http` keeps HTTP and drops Parquet, Arrow, SQLite, and Excel.
 
 ## TLS
 

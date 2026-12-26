@@ -5,6 +5,32 @@ workspace version in `Cargo.toml`.
 
 ## [Unreleased]
 
+- **EXCEL** reader and writer, behind the `excel` cargo feature (on
+  by default, and included with `parquet`, `arrow`, and `sqlite` in
+  `pipe-cli` and `pipe-gui`). The reader is `excel <path> [SHEET
+  <sheet>] [RANGE <A1:Z99>] [NOHEADERS]`. It must be the first stage,
+  and it opens the path itself (`calamine` auto-detects `.xlsx`,
+  `.xls`, `.xlsb`, and `.ods`). SHEET is an exact worksheet name, or a
+  1-based index when that token is not also a sheet name; the first
+  sheet is the default. RANGE limits the cells. The first row of the
+  sheet or range is the header unless NOHEADERS, which names columns
+  `col1`, `col2`, and so on. Blank header cells become `colN`;
+  duplicate headers keep the first name and suffix later ones `_2`,
+  `_3`, and so on. Each row is one compact JSON object: integers and
+  finite floats stay JSON numbers (a whole float such as `120.0`
+  becomes the integer `120`; NaN and infinity become null), booleans
+  stay booleans, strings stay strings, Excel dates and datetimes
+  become ISO-8601 strings (`YYYY-MM-DD` or `YYYY-MM-DDTHH:MM:SS`),
+  empty cells become null, and Excel error cells such as `#DIV/0!`
+  become that string. The writer is `excel write <path> [SHEET
+  <name>]`. Sheet1 is the default. It must not be first, and it copies
+  records through when its output is connected, like `>`. It writes
+  `.xlsx` with `rust_xlsxwriter`. Column order is first-seen field
+  order across incoming records. Nested objects and arrays become
+  compact JSON strings. Missing keys and JSON null become blank cells.
+  Zero input records still write a valid empty workbook. User page:
+  [docs/json-and-fields.md](docs/json-and-fields.md).
+
 - **SQLITE** reader and writer, behind the `sqlite` cargo feature (on
   by default, and included with `parquet` and `arrow` in `pipe-cli` and
   `pipe-gui`). The reader is `sqlite <path> <table>` or `sqlite <path>

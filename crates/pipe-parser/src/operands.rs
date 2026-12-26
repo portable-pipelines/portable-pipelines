@@ -15,7 +15,7 @@ pub fn stage_args(verb: &str, raw: &str) -> Vec<StageArg> {
         | "DISKUPDATE" | "<" | ">" | ">>" => {
             file_operands(raw).into_iter().map(StageArg::Word).collect()
         }
-        "FILERAND" | "DISKRAND" | "FILESLOW" | "DISKSLOW" | "PARQUET" | "ARROW" => {
+        "FILERAND" | "DISKRAND" | "FILESLOW" | "DISKSLOW" | "PARQUET" | "ARROW" | "EXCEL" => {
             file_then_words(raw)
                 .into_iter()
                 .map(StageArg::Word)
@@ -606,6 +606,43 @@ mod tests {
                 "/tmp/my file.db".to_string(),
                 "orders".to_string(),
                 "replace".to_string()
+            ]
+        );
+        assert_eq!(
+            operands_for_stage("EXCEL", "/tmp/x.xlsx SHEET orders RANGE A1:C10 NOHEADERS"),
+            vec![
+                "/tmp/x.xlsx".to_string(),
+                "SHEET".to_string(),
+                "orders".to_string(),
+                "RANGE".to_string(),
+                "A1:C10".to_string(),
+                "NOHEADERS".to_string()
+            ]
+        );
+        assert_eq!(
+            operands_for_stage("EXCEL", "\"/tmp/my file.xlsx\" SHEET west"),
+            vec![
+                "/tmp/my file.xlsx".to_string(),
+                "SHEET".to_string(),
+                "west".to_string()
+            ]
+        );
+        assert_eq!(
+            operands_for_stage("EXCEL", "write /tmp/out.xlsx SHEET orders"),
+            vec![
+                "write".to_string(),
+                "/tmp/out.xlsx".to_string(),
+                "SHEET".to_string(),
+                "orders".to_string()
+            ]
+        );
+        assert_eq!(
+            operands_for_stage("EXCEL", "write \"/tmp/my file.xlsx\" sheet west"),
+            vec![
+                "write".to_string(),
+                "/tmp/my file.xlsx".to_string(),
+                "sheet".to_string(),
+                "west".to_string()
             ]
         );
         assert_eq!(
