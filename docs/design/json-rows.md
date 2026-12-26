@@ -10,7 +10,7 @@ User-facing reference (copy-and-paste examples, quoting, optional `$`): [`../jso
 
 A record may be one JSON object. Built-in stages that already take an input range can then name a field (`$qty`, `$user.city`, `$books.0.title`) instead of a column. Records that are not JSON stay ordinary bytes. SPEC writes plain text, so JSON is only on the path while a later stage still wants it.
 
-The same object shape is what CSV and PARQUET produce and consume, and what a later SQL or xlsx reader or writer would produce and consume. JSON, CSV, and PARQUET ship today.
+The same object shape is what CSV, PARQUET, and ARROW produce and consume, and what a later SQL or xlsx reader or writer would produce and consume. JSON, CSV, PARQUET, and ARROW ship today.
 
 ## 2. Record model
 
@@ -129,6 +129,15 @@ PARQUET WRITE path [SNAPPY|ZSTD|GZIP|LZ4|UNCOMPRESSED]
 ```
 
 The reader opens a Parquet file, or a folder of part files, and writes one JSON object per row. It must be first. Optional `$column` names keep those columns. A Spark output folder is read directly: every `*.parquet` file in sorted path order, Hive partition folders become fields, and `_SUCCESS` / `*.crc` / `_` / `.` names are skipped. The writer reads JSON objects and writes a Parquet file. It must not be first. It copies records through when its output is connected. SNAPPY is the default codec. The schema is the first object's keys; each field's type is the first non-null value. Extra keys are ignored. Integer and float in one field become float before the first row group is written. Other type mismatches fail the stage.
+
+## 5b. ARROW stage
+
+```text
+ARROW path [$column ...]
+ARROW WRITE path [LZ4|ZSTD|UNCOMPRESSED] [STREAM]
+```
+
+The reader opens an Arrow IPC file or stream, or a folder of part files, and writes one JSON object per row. It must be first. Format is detected from the bytes (IPC file including Feather v2, or IPC stream). Optional `$column` names keep those columns. A folder is every `*.arrow`, `*.feather`, and `*.ipc` file in sorted path order, Hive partition folders become fields, and `_SUCCESS` / `*.crc` / `_` / `.` names are skipped. The writer reads JSON objects and writes an Arrow IPC file (or STREAM). It must not be first. It copies records through when its output is connected. Uncompressed IPC file format is the default. Schema inference matches PARQUET WRITE.
 
 ## 6. What this increment leaves out
 

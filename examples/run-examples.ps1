@@ -217,7 +217,7 @@ Show-Example `
     -NeedPython
 
 Write-Host ''
-Write-Host 'JSON, CSV, and Parquet'
+Write-Host 'JSON, CSV, Parquet, and Arrow'
 Write-Host '----------------------'
 
 Show-Example `
@@ -226,6 +226,10 @@ Show-Example `
 
 Show-Example `
     -Spec 'parquet examples/orders.parquet | json add $total = $qty * $amount | pick $total > /100/ | spec $customer 1 / spent / next $total next | console' `
+    -Expected 'Ann spent 360, then Cam spent 400'
+
+Show-Example `
+    -Spec 'arrow examples/orders.arrow | json add $total = $qty * $amount | pick $total > /100/ | spec $customer 1 / spent / next $total next | console' `
     -Expected 'Ann spent 360, then Cam spent 400'
 
 Show-Example `

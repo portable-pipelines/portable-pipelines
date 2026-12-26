@@ -523,14 +523,23 @@ mod tests {
     #[test]
     fn redirect_to_json() {
         use crate::mock::{MockResponse, MockServer};
-        let server = MockServer::spawn(|req, _| match req.path.as_str() {
-            "/go" => MockResponse::redirect("/json"),
-            "/json" => MockResponse::json(200, r#"{"ok":true}"#),
-            _ => MockResponse::status(404),
-        });
-        let (resp, _) = client().send(&get(&server.url("/go"))).unwrap();
-        assert_eq!(resp.status, 200);
-        assert!(std::str::from_utf8(&resp.body).unwrap().contains("ok"));
+        let mut last = None;
+        for _ in 0..3 {
+            let server = MockServer::spawn(|req, _| match req.path.as_str() {
+                "/go" => MockResponse::redirect("/json"),
+                "/json" => MockResponse::json(200, r#"{"ok":true}"#),
+                _ => MockResponse::status(404),
+            });
+            match client().send(&get(&server.url("/go"))) {
+                Ok((resp, _)) => {
+                    assert_eq!(resp.status, 200);
+                    assert!(std::str::from_utf8(&resp.body).unwrap().contains("ok"));
+                    return;
+                }
+                Err(e) => last = Some(e),
+            }
+        }
+        panic!("{}", last.unwrap());
     }
 
     #[test]

@@ -56,6 +56,8 @@ pub fn check_stage_operands(verb: &str, raw: &str) -> Option<Result<(), String>>
         "HTTP" => Some(crate::http_stage::check_http(&args)),
         #[cfg(feature = "parquet")]
         "PARQUET" => Some(crate::parquet_stage::check_parquet(&args)),
+        #[cfg(feature = "arrow")]
+        "ARROW" => Some(crate::arrow_stage::check_arrow(&args)),
         "UNTAG" => Some(crate::html::check_untag(&args)),
         "HTMLDECODE" => Some(crate::html::check_htmldecode(&args)),
         "HTMLENCODE" => Some(crate::html::check_htmlencode(&args)),
@@ -177,6 +179,28 @@ mod tests {
         err_contains("PARQUET", "write", "path");
         err_contains("PARQUET", "write out.parquet BROTLI", "compression");
         err_contains("PARQUET", "write out.parquet SNAPPY extra", "unrecognized");
+    }
+
+    #[cfg(feature = "arrow")]
+    #[test]
+    fn arrow_operands() {
+        ok("ARROW", "orders.arrow");
+        ok("ARROW", "orders.arrow $customer $amount");
+        ok("arrow", "\"my file.arrow\" $qty");
+        ok("ARROW", "/tmp/x.feather region");
+        ok("ARROW", "write out.arrow");
+        ok("ARROW", "WRITE out.arrow LZ4");
+        ok("arrow", "write /tmp/x.arrow zstd");
+        ok("ARROW", "write out.arrow UNCOMPRESSED");
+        ok("ARROW", "write out.arrows STREAM");
+        ok("ARROW", "write out.arrow LZ4 STREAM");
+        ok("ARROW", "write out.arrow STREAM ZSTD");
+        err_contains("ARROW", "", "path is required");
+        err_contains("ARROW", "orders.arrow $books.0.title", "top-level");
+        err_contains("ARROW", "orders.arrow 123", "not a field name");
+        err_contains("ARROW", "write", "path");
+        err_contains("ARROW", "write out.arrow SNAPPY", "unrecognized");
+        err_contains("ARROW", "write out.arrow LZ4 extra", "unrecognized");
     }
 
     #[cfg(feature = "http")]

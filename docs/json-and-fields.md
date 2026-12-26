@@ -1,4 +1,4 @@
-# JSON rows, CSV, and Parquet
+# JSON rows, CSV, Parquet, and Arrow
 
 This page teaches you how to work with named fields in Portable Pipelines.
 When a record is a JSON object, you can pick a field by name, filter on it,
@@ -17,7 +17,8 @@ Here is how the page is laid out, so you can jump to what you need:
    subcommand.
 3. Reading and writing CSV.
 4. Reading and writing a Parquet file.
-5. Using a field in SORT, LOCATE, CHANGE, COLLATE, and LOOKUP, then a longer
+5. Reading and writing an Arrow IPC file or stream.
+6. Using a field in SORT, LOCATE, CHANGE, COLLATE, and LOOKUP, then a longer
    walkthrough of nested documents (library branches that each hold a
    `books` array).
 
@@ -25,6 +26,7 @@ Sample files live next to the binary in a clone:
 
 - [`examples/orders.csv`](../examples/orders.csv): three sales rows with a customer, the price of one item (amount), a region, and a quantity
 - [`examples/orders.parquet`](../examples/orders.parquet): the same three sales rows as a Parquet file
+- [`examples/orders.arrow`](../examples/orders.arrow): the same three sales rows as an Arrow IPC file
 - [`examples/library.json`](../examples/library.json): one library branch with a `books` array
 - [`examples/catalog.json`](../examples/catalog.json): a pretty-printed array of customers
 - [`examples/quoted.csv`](../examples/quoted.csv): a comma and a quote inside fields
@@ -1425,6 +1427,159 @@ The GUI lists PARQUET under Device drivers. Drop it at the start of a
 graph to read a file or a folder, or after another stage and add `write`
 plus a path to write a file. It has one input and one output; the output
 connection is optional on WRITE.
+
+---
+
+## Arrow
+
+```text
+arrow examples\orders.arrow
+arrow examples\orders.arrow $customer $qty
+arrow write orders-out.arrow
+arrow write orders-out.arrow ZSTD
+arrow write orders-out.arrows STREAM
+arrow write orders-out.arrow LZ4 STREAM
+```
+
+`ARROW` reads an Arrow IPC file or stream, or a folder of part files, and
+writes one JSON object record per row. It opens the path itself, so it
+must be the first stage. After that, the same `$field` paths you use
+after `csv` work here: `$customer`, `$amount`, and `$books.0.title`.
+
+The reader looks at the bytes and accepts both the standard IPC file
+format (`.arrow`, Feather v2 `.feather`) and the IPC stream format
+(`.arrows`).
+
+`examples\orders.arrow` holds the same three sales rows as
+`examples\orders.csv` (`customer`, `amount`, `region`, `qty`). Run this to
+see those objects:
+
+```text
+pipe "arrow examples\orders.arrow | console"
+```
+
+```text
+{"customer":"Ann","amount":120,"region":"East","qty":3}
+{"customer":"Ben","amount":80,"region":"West","qty":1}
+{"customer":"Cam","amount":200,"region":"East","qty":2}
+```
+
+An optional list of `$column` names keeps only those columns, in that order.
+A selected column that is not in the file is null.
+
+```text
+pipe "arrow examples\orders.arrow $customer $qty | console"
+```
+
+```text
+{"customer":"Ann","qty":3}
+{"customer":"Ben","qty":1}
+{"customer":"Cam","qty":2}
+```
+
+The rest of the walkthrough is the same as CSV. This command keeps the rows
+whose line total is greater than 100:
+
+```text
+pipe "arrow examples\orders.arrow | json add $total = $qty * $amount | pick $total > /100/ | spec $customer 1 / spent / next $total next | console"
+```
+
+```text
+Ann spent 360
+Cam spent 400
+```
+
+Booleans stay JSON booleans. Integers and finite floats stay JSON numbers. A
+NaN or infinite float becomes null, and the stage notes that once. A decimal
+becomes a JSON integer when it is a whole value that fits in 64 bits;
+otherwise it stays a string, so no digits are rounded away. A date is
+`YYYY-MM-DD`. A timestamp is UTC ISO-8601, such as `2026-12-02T21:04:00Z`,
+and keeps a fraction when the source has one. A time is `HH:MM:SS`. UTF-8
+stays a string. Other binary becomes Base64. Lists, structs, and maps with
+string keys become JSON arrays and objects. Null stays null.
+
+A missing or unreadable file fails the stage the same way a missing path
+fails `<`.
+
+A folder is read as every `*.arrow`, `*.feather`, and `*.ipc` file,
+recursively, in sorted path order, as one stream of records. Housekeeping
+names are skipped (`_SUCCESS`, `*.crc`, and any file or folder whose name
+starts with `_` or `.`). Hive-style folders such as `region=East` add
+`$region` to each record. Integers stay integers; other partition values
+stay strings; `__HIVE_DEFAULT_PARTITION__` is null. If the same column is
+in the file and in the folder name, the file's value wins. Column
+selection applies to partition columns too. Part files may have different
+schemas; each record carries the fields of its own file. An empty folder,
+or a folder with no matching files, fails the stage.
+
+### ARROW WRITE
+
+`arrow write` reads JSON object records and writes an Arrow IPC file. It
+must not be the first stage. When its primary output is connected, each
+record is copied through, the same way `>` copies through. The default is
+the standard IPC file format, uncompressed, which is a fast local
+exchange with pandas, Polars, DuckDB, and R. You can ask for LZ4, ZSTD,
+or UNCOMPRESSED. Add `STREAM` to write the IPC stream format instead of
+the random-access file format. `STREAM` and a codec may appear in either
+order.
+
+The schema comes from the records as they arrive. Each field's type is
+the type of its first non-null value: a boolean, an integer, a float, a
+string, a nested array, or a nested object. A field that stays null
+becomes optional UTF-8. A later record that omits a field writes null.
+Extra keys that were not in the first object are ignored, the same way
+`csv write` ignores extra keys.
+
+Integer and float are one numeric family. If `$qty` has both, the column
+becomes float, and integers are written as floats. That choice is made
+from the rows still in memory before the first batch is written.
+After a batch is on disk, a float in an integer column fails the
+stage. The message names the field, the record, and the types, and it
+says to write the first values as decimals if the column should be
+float. Other type mismatches still fail and name the field, the record,
+and the types.
+
+This command reads the sales CSV, writes an Arrow IPC file, and prints the
+same JSON objects:
+
+```text
+pipe "< examples\orders.csv | csv | arrow write orders-out.arrow | console"
+```
+
+```text
+{"customer":"Ann","amount":120,"region":"East","qty":3}
+{"customer":"Ben","amount":80,"region":"West","qty":1}
+{"customer":"Cam","amount":200,"region":"East","qty":2}
+```
+
+Read that file back with the ARROW reader:
+
+```text
+pipe "arrow orders-out.arrow | console"
+```
+
+```text
+{"customer":"Ann","amount":120,"region":"East","qty":3}
+{"customer":"Ben","amount":80,"region":"West","qty":1}
+{"customer":"Cam","amount":200,"region":"East","qty":2}
+```
+
+Plain text is not a JSON object, so WRITE fails:
+
+```text
+pipe "< examples\notes.txt | arrow write notes.arrow | hole"
+```
+
+```text
+PIPE: ARROW WRITE: record is not a JSON object
+... Issued from stage 2 of pipeline 1
+... Running "arrow write notes.arrow"
+```
+
+The GUI lists ARROW under Device drivers, next to PARQUET. Drop it at the
+start of a graph to read a file or a folder, or after another stage and
+add `write` plus a path to write a file. It has one input and one
+output; the output connection is optional on WRITE.
 
 ---
 

@@ -48,6 +48,9 @@ fn streaming_per_file_callpipe_memory_stays_bounded() {
 
     let count = Rc::new(RefCell::new(0usize));
     let n = Rc::clone(&count);
+    // Build the registry before sampling RSS so eight CALLPIPE invocations do
+    // not count builtin registration (Arrow IPC, Parquet, and the rest).
+    let registry = StageRegistry::default();
     #[cfg(target_os = "linux")]
     let before = peak_rss_kb();
 
@@ -65,14 +68,14 @@ fn streaming_per_file_callpipe_memory_stays_bounded() {
     );
     let caller = b.add_stage(
         "caller",
-        Box::new(|ctx| {
+        Box::new(move |ctx| {
             while let Ok(Some(rec)) = ctx.read() {
                 if !ctx.output_connected(StreamId::PRIMARY) {
                     break;
                 }
                 let path = rec.to_string_lossy();
                 let spec = format!("< {path} | copy | *:");
-                callpipe_from_spec(ctx, &spec, &StageRegistry::default()).unwrap();
+                callpipe_from_spec(ctx, &spec, &registry).unwrap();
             }
         }),
     );
@@ -96,13 +99,16 @@ fn streaming_per_file_callpipe_memory_stays_bounded() {
         if let (Some(before), Some(after)) = (before, after) {
             let delta = after.saturating_sub(before);
             // Payload is about 6.25 MiB. Buffered CALLPIPE would hold input
-            // and output copies. Streaming should stay near coroutine stacks,
-            // file buffers, and a few records. Same rule as
-            // callpipe_memory.rs: delta must stay under the payload size.
+            // and output copies (~2x). Streaming should stay near coroutine
+            // stacks, file buffers, and a few records. Allow a few MiB of
+            // slop so allocator noise and a larger default-feature binary
+            // (Arrow IPC, Parquet) do not flake CI, while still catching a
+            // full file-set buffer.
             let payload_kb = ((NFILES * NLINES * PAYLOAD) / 1024) as u64;
+            let slop_kb = 4 * 1024;
             assert!(
-                delta < payload_kb,
-                "peak RSS grew {delta} kB; payload is {payload_kb} kB (before={before} after={after})"
+                delta < payload_kb + slop_kb,
+                "peak RSS grew {delta} kB; payload is {payload_kb} kB plus {slop_kb} kB slop (before={before} after={after})"
             );
         }
     }

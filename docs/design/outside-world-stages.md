@@ -58,9 +58,10 @@ GETFILES does for a missing file.
 |---|---|---|
 | `http` | on | `pipe-net` and the `HTTP` stage, in `pipe-stages`, `pipe-cli`, and `pipe-gui` |
 | `parquet` | on | the `PARQUET` reader and writer, in `pipe-stages`, `pipe-cli`, and `pipe-gui` |
+| `arrow` | on | the `ARROW` reader and writer, in `pipe-stages`, `pipe-cli`, and `pipe-gui` |
 
-Release archives and `pipe-gui` ship with `http` and `parquet` on. A build can
-leave them out with `--no-default-features`. `cargo build -p pipe-cli --no-default-features --features http` keeps HTTP and drops Parquet.
+Release archives and `pipe-gui` ship with `http`, `parquet`, and `arrow` on. A build can
+leave them out with `--no-default-features`. `cargo build -p pipe-cli --no-default-features --features http` keeps HTTP and drops Parquet and Arrow.
 
 ## TLS
 

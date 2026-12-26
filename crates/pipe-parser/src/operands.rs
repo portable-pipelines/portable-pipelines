@@ -15,10 +15,12 @@ pub fn stage_args(verb: &str, raw: &str) -> Vec<StageArg> {
         | "DISKUPDATE" | "<" | ">" | ">>" => {
             file_operands(raw).into_iter().map(StageArg::Word).collect()
         }
-        "FILERAND" | "DISKRAND" | "FILESLOW" | "DISKSLOW" | "PARQUET" => file_then_words(raw)
-            .into_iter()
-            .map(StageArg::Word)
-            .collect(),
+        "FILERAND" | "DISKRAND" | "FILESLOW" | "DISKSLOW" | "PARQUET" | "ARROW" => {
+            file_then_words(raw)
+                .into_iter()
+                .map(StageArg::Word)
+                .collect()
+        }
         "COMMAND" => word_operands(raw).into_iter().map(StageArg::Word).collect(),
         // 1.1.11 p.337: `word [string]`. The remainder is the nested driver's
         // argument string and is re-parsed with that verb's own scanner, so a
@@ -503,6 +505,36 @@ mod tests {
                 "write".to_string(),
                 "/tmp/my file.parquet".to_string(),
                 "gzip".to_string()
+            ]
+        );
+        assert_eq!(
+            operands_for_stage("ARROW", "/tmp/x.arrow $customer $amount"),
+            vec![
+                "/tmp/x.arrow".to_string(),
+                "$customer".to_string(),
+                "$amount".to_string()
+            ]
+        );
+        assert_eq!(
+            operands_for_stage("ARROW", "\"/tmp/my file.arrow\" $qty"),
+            vec!["/tmp/my file.arrow".to_string(), "$qty".to_string()]
+        );
+        assert_eq!(
+            operands_for_stage("ARROW", "write /tmp/out.arrow LZ4 STREAM"),
+            vec![
+                "write".to_string(),
+                "/tmp/out.arrow".to_string(),
+                "LZ4".to_string(),
+                "STREAM".to_string()
+            ]
+        );
+        assert_eq!(
+            operands_for_stage("ARROW", "write \"/tmp/my file.arrow\" stream zstd"),
+            vec![
+                "write".to_string(),
+                "/tmp/my file.arrow".to_string(),
+                "stream".to_string(),
+                "zstd".to_string()
             ]
         );
         assert_eq!(

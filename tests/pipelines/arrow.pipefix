@@ -1,0 +1,33 @@
+# ARROW reader. Each row is one JSON object. Must be first.
+
+%% arrow-orders-json-add
+arrow examples/orders.arrow | json add $total = $qty * $amount | pick $total > /100/ | spec $customer 1 / spent / next $total next | console
+=> Ann spent 360 / Cam spent 400
+
+%% arrow-orders-raw
+arrow examples/orders.arrow | take 1 | console
+=> {"customer":"Ann","amount":120,"region":"East","qty":3}
+
+%% arrow-column-select
+arrow examples/orders.arrow $customer $qty | spec $customer 1 / / next $qty next | console
+=> Ann 3 / Ben 1 / Cam 2
+
+%% arrow-take
+arrow examples/orders.arrow | take 1 | spec $customer 1 | console
+=> Ann
+
+%% arrow-must-be-first
+literal x | arrow examples/orders.arrow | hole
+=> error: must be a first stage
+
+%% arrow-missing-file
+arrow examples/no-such-orders.arrow | hole
+=> error: file read
+
+%% arrow-write-must-not-be-first
+arrow write /tmp/portable-pipelines-arrow-write-first.arrow | hole
+=> error: must not be a first
+
+%% arrow-write-not-object
+literal hello | arrow write /tmp/portable-pipelines-arrow-write-plain.arrow | hole
+=> error: not a JSON object

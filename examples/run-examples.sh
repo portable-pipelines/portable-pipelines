@@ -231,7 +231,7 @@ show_example \
     yes
 
 echo
-echo "JSON, CSV, and Parquet"
+echo "JSON, CSV, Parquet, and Arrow"
 echo "----------------------"
 
 show_example \
@@ -241,6 +241,11 @@ show_example \
 
 show_example \
     'parquet examples/orders.parquet | json add $total = $qty * $amount | pick $total > /100/ | spec $customer 1 / spent / next $total next | console' \
+    'Ann spent 360, then Cam spent 400' \
+    no
+
+show_example \
+    'arrow examples/orders.arrow | json add $total = $qty * $amount | pick $total > /100/ | spec $customer 1 / spent / next $total next | console' \
     'Ann spent 360, then Cam spent 400' \
     no
 
