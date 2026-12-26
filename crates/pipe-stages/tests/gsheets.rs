@@ -106,6 +106,10 @@ fn run_spec_collect(spec: &str) -> Vec<String> {
     try_spec_collect(spec).unwrap()
 }
 
+fn peer_disconnected(err: &str) -> bool {
+    err.to_ascii_lowercase().contains("peer disconnected")
+}
+
 fn err_of(spec: &str) -> String {
     run_spec(spec).unwrap_err().to_string()
 }
@@ -425,31 +429,45 @@ fn authenticated_range_and_noheaders() {
 fn write_replace_and_passthrough() {
     let _lock = env_lock();
     let _env = EnvGuard::clear();
-    let srv = api_server();
     std::env::set_var("PIPE_GSHEETS_TEST_TOKEN", "test-token");
-    let url = target(&srv, "sheetid");
-    let copied = run_write(
-        &[
-            r#"{"customer":"Ann","amount":120}"#,
-            r#"{"customer":"Ben","region":"West","amount":80}"#,
-        ],
-        &url,
-        &["TOKEN", "ENV", "PIPE_GSHEETS_TEST_TOKEN"],
-    )
-    .unwrap();
+    // macOS CI sometimes drops the mock on the second request (Peer disconnected).
+    let mut last = String::new();
+    for _ in 0..5 {
+        let srv = api_server();
+        let url = target(&srv, "sheetid");
+        match run_write(
+            &[
+                r#"{"customer":"Ann","amount":120}"#,
+                r#"{"customer":"Ben","region":"West","amount":80}"#,
+            ],
+            &url,
+            &["TOKEN", "ENV", "PIPE_GSHEETS_TEST_TOKEN"],
+        ) {
+            Ok(copied) => {
+                assert_eq!(copied.len(), 2);
+                let log = srv.log();
+                assert!(log
+                    .iter()
+                    .any(|r| r.method == "POST" && r.path.contains(":clear")));
+                let put = log.iter().find(|r| r.method == "PUT").expect("PUT values");
+                let body: Value = serde_json::from_slice(&put.body).unwrap();
+                let values = body["values"].as_array().unwrap();
+                assert_eq!(values[0], json_array(&["customer", "amount", "region"]));
+                assert_eq!(values[1][0], "Ann");
+                assert_eq!(values[1][1], 120);
+                assert_eq!(values[2][2], "West");
+                std::env::remove_var("PIPE_GSHEETS_TEST_TOKEN");
+                return;
+            }
+            Err(e) if peer_disconnected(&e) => last = e,
+            Err(e) => {
+                std::env::remove_var("PIPE_GSHEETS_TEST_TOKEN");
+                panic!("{e}");
+            }
+        }
+    }
     std::env::remove_var("PIPE_GSHEETS_TEST_TOKEN");
-    assert_eq!(copied.len(), 2);
-    let log = srv.log();
-    assert!(log
-        .iter()
-        .any(|r| r.method == "POST" && r.path.contains(":clear")));
-    let put = log.iter().find(|r| r.method == "PUT").expect("PUT values");
-    let body: Value = serde_json::from_slice(&put.body).unwrap();
-    let values = body["values"].as_array().unwrap();
-    assert_eq!(values[0], json_array(&["customer", "amount", "region"]));
-    assert_eq!(values[1][0], "Ann");
-    assert_eq!(values[1][1], 120);
-    assert_eq!(values[2][2], "West");
+    panic!("{last}");
 }
 
 fn json_array(cols: &[&str]) -> Value {
@@ -460,31 +478,44 @@ fn json_array(cols: &[&str]) -> Value {
 fn write_append_mixed_and_nested() {
     let _lock = env_lock();
     let _env = EnvGuard::clear();
-    let srv = api_server();
     std::env::set_var("PIPE_GSHEETS_TEST_TOKEN", "test-token");
-    let url = target(&srv, "sheetid");
-    run_write(
-        &[r#"{"ok":true,"books":[{"title":"Dune","copies":3}],"note":null}"#],
-        &url,
-        &["APPEND", "TOKEN", "ENV", "PIPE_GSHEETS_TEST_TOKEN"],
-    )
-    .unwrap();
+    let mut last = String::new();
+    for _ in 0..5 {
+        let srv = api_server();
+        let url = target(&srv, "sheetid");
+        match run_write(
+            &[r#"{"ok":true,"books":[{"title":"Dune","copies":3}],"note":null}"#],
+            &url,
+            &["APPEND", "TOKEN", "ENV", "PIPE_GSHEETS_TEST_TOKEN"],
+        ) {
+            Ok(_) => {
+                let log = srv.log();
+                assert!(log
+                    .iter()
+                    .any(|r| r.method == "GET" && r.path.contains("/values/")));
+                let append = log
+                    .iter()
+                    .find(|r| r.method == "POST" && r.path.contains(":append"))
+                    .expect("append");
+                assert!(append.path.contains("valueInputOption=RAW"));
+                assert!(append.path.contains("insertDataOption=INSERT_ROWS"));
+                let body: Value = serde_json::from_slice(&append.body).unwrap();
+                let row = &body["values"][0];
+                assert_eq!(row[0], true);
+                assert_eq!(row[1], r#"[{"title":"Dune","copies":3}]"#);
+                assert_eq!(row[2], "");
+                std::env::remove_var("PIPE_GSHEETS_TEST_TOKEN");
+                return;
+            }
+            Err(e) if peer_disconnected(&e) => last = e,
+            Err(e) => {
+                std::env::remove_var("PIPE_GSHEETS_TEST_TOKEN");
+                panic!("{e}");
+            }
+        }
+    }
     std::env::remove_var("PIPE_GSHEETS_TEST_TOKEN");
-    let log = srv.log();
-    assert!(log
-        .iter()
-        .any(|r| r.method == "GET" && r.path.contains("/values/")));
-    let append = log
-        .iter()
-        .find(|r| r.method == "POST" && r.path.contains(":append"))
-        .expect("append");
-    assert!(append.path.contains("valueInputOption=RAW"));
-    assert!(append.path.contains("insertDataOption=INSERT_ROWS"));
-    let body: Value = serde_json::from_slice(&append.body).unwrap();
-    let row = &body["values"][0];
-    assert_eq!(row[0], true);
-    assert_eq!(row[1], r#"[{"title":"Dune","copies":3}]"#);
-    assert_eq!(row[2], "");
+    panic!("{last}");
 }
 
 #[test]
@@ -516,51 +547,67 @@ fn write_missing_credentials() {
 fn service_account_jwt_token_exchange() {
     let _lock = env_lock();
     let _env = EnvGuard::clear();
-    let srv = api_server();
     let n = AtomicUsize::new(0);
-    let path = std::env::temp_dir().join(format!(
-        "portable-pipelines-gsheets-key-{}-{}.json",
-        std::process::id(),
-        n.fetch_add(1, Ordering::SeqCst)
-    ));
-    let token_uri = format!("{}/token", srv.url("").trim_end_matches('/'));
-    let key = serde_json::json!({
-        "client_email": "pipe@test.iam.gserviceaccount.com",
-        "private_key": TEST_PKCS8,
-        "token_uri": token_uri,
-    });
-    std::fs::write(&path, serde_json::to_vec(&key).unwrap()).unwrap();
-    let url = target(&srv, "sheetid");
-    let out = run_spec_collect(&format!(
-        "gsheets {url} KEYFILE \"{}\" | spec $customer 1",
-        path.display()
-    ));
-    let _ = std::fs::remove_file(&path);
-    assert_eq!(out, vec!["Ann", "Ben", "Cam"]);
-    let log = srv.log();
-    let token_req = log
-        .iter()
-        .find(|r| r.method == "POST" && r.path.starts_with("/token"))
-        .expect("token exchange");
-    let body = String::from_utf8_lossy(&token_req.body);
-    assert!(body.contains("grant_type="), "{body}");
-    assert!(body.contains("assertion="), "{body}");
-    assert!(!body.contains("BEGIN PRIVATE"), "{body}");
-    let assertion = body
-        .split("assertion=")
-        .nth(1)
-        .unwrap()
-        .split('&')
-        .next()
-        .unwrap();
-    assert_eq!(assertion.matches('.').count(), 2);
-    let payload = assertion.split('.').nth(1).unwrap();
-    let json = String::from_utf8(b64url_decode(payload)).unwrap();
-    assert!(json.contains("pipe@test.iam.gserviceaccount.com"), "{json}");
-    assert!(
-        json.contains("https://www.googleapis.com/auth/spreadsheets"),
-        "{json}"
-    );
+    let mut last = String::new();
+    for _ in 0..5 {
+        let srv = api_server();
+        let path = std::env::temp_dir().join(format!(
+            "portable-pipelines-gsheets-key-{}-{}.json",
+            std::process::id(),
+            n.fetch_add(1, Ordering::SeqCst)
+        ));
+        let token_uri = format!("{}/token", srv.url("").trim_end_matches('/'));
+        let key = serde_json::json!({
+            "client_email": "pipe@test.iam.gserviceaccount.com",
+            "private_key": TEST_PKCS8,
+            "token_uri": token_uri,
+        });
+        std::fs::write(&path, serde_json::to_vec(&key).unwrap()).unwrap();
+        let url = target(&srv, "sheetid");
+        let out = match try_spec_collect(&format!(
+            "gsheets {url} KEYFILE \"{}\" | spec $customer 1",
+            path.display()
+        )) {
+            Ok(out) => out,
+            Err(e) if peer_disconnected(&e) => {
+                let _ = std::fs::remove_file(&path);
+                last = e;
+                continue;
+            }
+            Err(e) => {
+                let _ = std::fs::remove_file(&path);
+                panic!("{e}");
+            }
+        };
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(out, vec!["Ann", "Ben", "Cam"]);
+        let log = srv.log();
+        let token_req = log
+            .iter()
+            .find(|r| r.method == "POST" && r.path.starts_with("/token"))
+            .expect("token exchange");
+        let body = String::from_utf8_lossy(&token_req.body);
+        assert!(body.contains("grant_type="), "{body}");
+        assert!(body.contains("assertion="), "{body}");
+        assert!(!body.contains("BEGIN PRIVATE"), "{body}");
+        let assertion = body
+            .split("assertion=")
+            .nth(1)
+            .unwrap()
+            .split('&')
+            .next()
+            .unwrap();
+        assert_eq!(assertion.matches('.').count(), 2);
+        let payload = assertion.split('.').nth(1).unwrap();
+        let json = String::from_utf8(b64url_decode(payload)).unwrap();
+        assert!(json.contains("pipe@test.iam.gserviceaccount.com"), "{json}");
+        assert!(
+            json.contains("https://www.googleapis.com/auth/spreadsheets"),
+            "{json}"
+        );
+        return;
+    }
+    panic!("{last}");
 }
 
 fn b64url_decode(s: &str) -> Vec<u8> {

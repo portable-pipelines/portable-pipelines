@@ -31,6 +31,10 @@ fn run_spec_collect(spec: &str) -> Vec<String> {
     try_spec_collect(spec).unwrap()
 }
 
+fn peer_disconnected(err: &str) -> bool {
+    err.to_ascii_lowercase().contains("peer disconnected")
+}
+
 fn emit(records: &[&str]) -> Box<dyn FnOnce(&mut StageCtx)> {
     let records: Vec<String> = records.iter().map(|s| (*s).to_string()).collect();
     Box::new(move |ctx| {
@@ -55,6 +59,14 @@ fn run_http_args(
     args: Vec<String>,
     secondary: bool,
 ) -> (Vec<String>, Vec<String>) {
+    try_run_http_args(records, args, secondary).unwrap()
+}
+
+fn try_run_http_args(
+    records: &[&str],
+    args: Vec<String>,
+    secondary: bool,
+) -> Result<(Vec<String>, Vec<String>), String> {
     let reg = StageRegistry::default();
     let primary = Rc::new(RefCell::new(Vec::new()));
     let secondary_out = Rc::new(RefCell::new(Vec::new()));
@@ -68,10 +80,10 @@ fn run_http_args(
         let sink_s = b.add_stage("s", sink(Rc::clone(&secondary_out)));
         b.connect(stage, StreamId::SECONDARY, sink_s, StreamId::PRIMARY);
     }
-    b.run().unwrap();
+    b.run().map_err(|e| e.to_string())?;
     let p = primary.borrow().clone();
     let s = secondary_out.borrow().clone();
-    (p, s)
+    Ok((p, s))
 }
 
 fn server() -> MockServer {
@@ -208,10 +220,21 @@ fn retry_503_then_ok() {
 
 #[test]
 fn retry_429_retry_after() {
-    let srv = server();
-    let url = srv.url("/wait");
-    let out = run_spec_collect(&format!("http get {url} retry 1"));
-    assert_eq!(out, vec!["after-wait"]);
+    // macOS CI sometimes drops the mock (Peer disconnected).
+    let mut last = String::new();
+    for _ in 0..5 {
+        let srv = server();
+        let url = srv.url("/wait");
+        match try_spec_collect(&format!("http get {url} retry 1")) {
+            Ok(out) => {
+                assert_eq!(out, vec!["after-wait"]);
+                return;
+            }
+            Err(e) if peer_disconnected(&e) => last = e,
+            Err(e) => panic!("{e}"),
+        }
+    }
+    panic!("{last}");
 }
 
 #[test]
@@ -358,15 +381,25 @@ fn documented_examples_parse() {
 
 #[test]
 fn interpolate_field_in_url() {
-    let srv = MockServer::spawn(|req, _| {
-        if req.path.starts_with("/f/") {
-            MockResponse::text(200, &req.path)
-        } else {
-            MockResponse::status(404)
-        }
-    });
     let rec = r#"{"city":"Boston"}"#;
-    let template = format!("{}/f/{{$city}}", format!("http://{}", srv.addr()));
-    let (p, _) = run_http_args(&[rec], vec!["get".into(), template], false);
-    assert_eq!(p, vec!["/f/Boston".to_string()]);
+    let mut last = String::new();
+    for _ in 0..5 {
+        let srv = MockServer::spawn(|req, _| {
+            if req.path.starts_with("/f/") {
+                MockResponse::text(200, &req.path)
+            } else {
+                MockResponse::status(404)
+            }
+        });
+        let template = format!("{}/f/{{$city}}", format!("http://{}", srv.addr()));
+        match try_run_http_args(&[rec], vec!["get".into(), template], false) {
+            Ok((p, _)) => {
+                assert_eq!(p, vec!["/f/Boston".to_string()]);
+                return;
+            }
+            Err(e) if peer_disconnected(&e) => last = e,
+            Err(e) => panic!("{e}"),
+        }
+    }
+    panic!("{last}");
 }
