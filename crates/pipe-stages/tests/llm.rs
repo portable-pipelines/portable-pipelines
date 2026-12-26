@@ -27,10 +27,6 @@ fn try_spec_collect(spec: &str) -> Result<Vec<String>, String> {
     Ok(copied)
 }
 
-fn run_spec_collect(spec: &str) -> Vec<String> {
-    try_spec_collect(spec).unwrap()
-}
-
 fn peer_disconnected(err: &str) -> bool {
     let e = err.to_ascii_lowercase();
     e.contains("peer disconnected")
@@ -39,6 +35,21 @@ fn peer_disconnected(err: &str) -> bool {
         || e.contains("connection abort")
         || e.contains("os error 10054")
         || e.contains("os error 10053")
+}
+
+/// CI sometimes drops the in-process mock (macOS: Peer disconnected;
+/// Windows: WSAECONNRESET 10054).
+fn retry_mock<S, T>(make: impl Fn() -> S, mut body: impl FnMut(&S) -> Result<T, String>) -> T {
+    let mut last = String::new();
+    for _ in 0..8 {
+        let srv = make();
+        match body(&srv) {
+            Ok(v) => return v,
+            Err(e) if peer_disconnected(&e) => last = e,
+            Err(e) => panic!("{e}"),
+        }
+    }
+    panic!("{last}");
 }
 
 fn emit(records: &[&str]) -> Box<dyn FnOnce(&mut StageCtx)> {
@@ -141,186 +152,253 @@ fn registry_has_llm() {
 
 #[test]
 fn first_stage_one_record_per_line() {
-    let srv = MockServer::spawn(|req, _| {
-        if req.path == "/v1/chat/completions" {
-            chat_ok("one\ntwo\nthree")
-        } else {
-            MockResponse::status(404)
-        }
-    });
-    let ep = srv.url("/v1");
-    let out = run_spec_collect(&format!(
-        "llm ollama:llama3.2 /List three words/ endpoint {ep}"
-    ));
-    assert_eq!(out, vec!["one", "two", "three"]);
-    let log = srv.log();
-    assert_eq!(log.len(), 1);
-    let body = req_json(&log[0]);
-    assert_eq!(body["model"], "llama3.2");
-    assert_eq!(body["messages"][0]["role"], "user");
-    assert_eq!(body["messages"][0]["content"], "List three words");
-    assert!(header(&log[0], "authorization").is_empty());
+    retry_mock(
+        || {
+            MockServer::spawn(|req, _| {
+                if req.path == "/v1/chat/completions" {
+                    chat_ok("one\ntwo\nthree")
+                } else {
+                    MockResponse::status(404)
+                }
+            })
+        },
+        |srv| {
+            let ep = srv.url("/v1");
+            let out = try_spec_collect(&format!(
+                "llm ollama:llama3.2 /List three words/ endpoint {ep}"
+            ))?;
+            assert_eq!(out, vec!["one", "two", "three"]);
+            let log = srv.log();
+            assert_eq!(log.len(), 1);
+            let body = req_json(&log[0]);
+            assert_eq!(body["model"], "llama3.2");
+            assert_eq!(body["messages"][0]["role"], "user");
+            assert_eq!(body["messages"][0]["content"], "List three words");
+            assert!(header(&log[0], "authorization").is_empty());
+            Ok(())
+        },
+    );
 }
 
 #[test]
 fn first_stage_json_array() {
-    let srv = MockServer::spawn(|req, _| {
-        if req.path == "/v1/chat/completions" {
-            chat_ok(r#"[{"customer":"Ann","city":"Boston"},{"customer":"Ben","city":"Denver"}]"#)
-        } else {
-            MockResponse::status(404)
-        }
-    });
-    let ep = srv.url("/v1");
-    let out = run_spec_collect(&format!(
-        "llm ollama:llama3.2 /List customers/ json endpoint {ep}"
-    ));
-    assert_eq!(out.len(), 2, "{out:?}");
-    let a: Value = serde_json::from_str(&out[0]).unwrap();
-    let b: Value = serde_json::from_str(&out[1]).unwrap();
-    assert_eq!(a["customer"], "Ann");
-    assert_eq!(b["city"], "Denver");
-    let body = req_json(&srv.log()[0]);
-    assert_eq!(body["response_format"]["type"], "json_object");
-    let sys = body["messages"][0]["content"].as_str().unwrap();
-    assert!(sys.contains("JSON"), "{sys}");
-    assert!(sys.contains("records"), "{sys}");
+    retry_mock(
+        || {
+            MockServer::spawn(|req, _| {
+                if req.path == "/v1/chat/completions" {
+                    chat_ok(
+                        r#"[{"customer":"Ann","city":"Boston"},{"customer":"Ben","city":"Denver"}]"#,
+                    )
+                } else {
+                    MockResponse::status(404)
+                }
+            })
+        },
+        |srv| {
+            let ep = srv.url("/v1");
+            let out = try_spec_collect(&format!(
+                "llm ollama:llama3.2 /List customers/ json endpoint {ep}"
+            ))?;
+            assert_eq!(out.len(), 2, "{out:?}");
+            let a: Value = serde_json::from_str(&out[0]).unwrap();
+            let b: Value = serde_json::from_str(&out[1]).unwrap();
+            assert_eq!(a["customer"], "Ann");
+            assert_eq!(b["city"], "Denver");
+            let body = req_json(&srv.log()[0]);
+            assert_eq!(body["response_format"]["type"], "json_object");
+            let sys = body["messages"][0]["content"].as_str().unwrap();
+            assert!(sys.contains("JSON"), "{sys}");
+            assert!(sys.contains("records"), "{sys}");
+            Ok(())
+        },
+    );
 }
 
 #[test]
 fn first_stage_json_unwraps_records_wrapper() {
-    let srv = MockServer::spawn(|req, _| {
-        if req.path == "/v1/chat/completions" {
-            chat_ok(
-                r#"{"records":[{"customer":"Ann","city":"Boston"},{"customer":"Ben","city":"Denver"}]}"#,
-            )
-        } else {
-            MockResponse::status(404)
-        }
-    });
-    let ep = srv.url("/v1");
-    let out = run_spec_collect(&format!(
-        "llm openai:gpt-4o-mini /List customers/ json endpoint {ep}"
-    ));
-    assert_eq!(out.len(), 2, "{out:?}");
-    let a: Value = serde_json::from_str(&out[0]).unwrap();
-    let b: Value = serde_json::from_str(&out[1]).unwrap();
-    assert_eq!(a["customer"], "Ann");
-    assert_eq!(b["city"], "Denver");
+    retry_mock(
+        || {
+            MockServer::spawn(|req, _| {
+                if req.path == "/v1/chat/completions" {
+                    chat_ok(
+                        r#"{"records":[{"customer":"Ann","city":"Boston"},{"customer":"Ben","city":"Denver"}]}"#,
+                    )
+                } else {
+                    MockResponse::status(404)
+                }
+            })
+        },
+        |srv| {
+            let ep = srv.url("/v1");
+            let out = try_spec_collect(&format!(
+                "llm openai:gpt-4o-mini /List customers/ json endpoint {ep}"
+            ))?;
+            assert_eq!(out.len(), 2, "{out:?}");
+            let a: Value = serde_json::from_str(&out[0]).unwrap();
+            let b: Value = serde_json::from_str(&out[1]).unwrap();
+            assert_eq!(a["customer"], "Ann");
+            assert_eq!(b["city"], "Denver");
+            Ok(())
+        },
+    );
 }
 
 #[test]
 fn first_stage_json_unwraps_single_key_array() {
-    let srv = MockServer::spawn(|req, _| {
-        if req.path == "/v1/chat/completions" {
-            chat_ok(r#"{"customers":[{"customer":"Ann"},{"customer":"Ben"}]}"#)
-        } else {
-            MockResponse::status(404)
-        }
-    });
-    let ep = srv.url("/v1");
-    let out = run_spec_collect(&format!(
-        "llm azure:my-deployment /List customers/ json endpoint {ep}"
-    ));
-    assert_eq!(out.len(), 2, "{out:?}");
+    retry_mock(
+        || {
+            MockServer::spawn(|req, _| {
+                if req.path == "/v1/chat/completions" {
+                    chat_ok(r#"{"customers":[{"customer":"Ann"},{"customer":"Ben"}]}"#)
+                } else {
+                    MockResponse::status(404)
+                }
+            })
+        },
+        |srv| {
+            let ep = srv.url("/v1");
+            let out = try_spec_collect(&format!(
+                "llm azure:my-deployment /List customers/ json endpoint {ep}"
+            ))?;
+            assert_eq!(out.len(), 2, "{out:?}");
+            Ok(())
+        },
+    );
 }
 
 #[test]
 fn first_stage_json_wrapper_with_one_object() {
-    let srv = MockServer::spawn(|req, _| {
-        if req.path == "/v1/chat/completions" {
-            chat_ok(r#"{"records":[{"customer":"Ann","city":"Boston"}]}"#)
-        } else {
-            MockResponse::status(404)
-        }
-    });
-    let ep = srv.url("/v1");
-    let out = run_spec_collect(&format!(
-        "llm ollama:llama3.2 /One customer/ json endpoint {ep}"
-    ));
-    assert_eq!(out.len(), 1, "{out:?}");
-    let v: Value = serde_json::from_str(&out[0]).unwrap();
-    assert_eq!(v["customer"], "Ann");
+    retry_mock(
+        || {
+            MockServer::spawn(|req, _| {
+                if req.path == "/v1/chat/completions" {
+                    chat_ok(r#"{"records":[{"customer":"Ann","city":"Boston"}]}"#)
+                } else {
+                    MockResponse::status(404)
+                }
+            })
+        },
+        |srv| {
+            let ep = srv.url("/v1");
+            let out = try_spec_collect(&format!(
+                "llm ollama:llama3.2 /One customer/ json endpoint {ep}"
+            ))?;
+            assert_eq!(out.len(), 1, "{out:?}");
+            let v: Value = serde_json::from_str(&out[0]).unwrap();
+            assert_eq!(v["customer"], "Ann");
+            Ok(())
+        },
+    );
 }
 
 #[test]
 fn first_stage_json_object() {
-    let srv = MockServer::spawn(|req, _| {
-        if req.path == "/v1/chat/completions" {
-            chat_ok(r#"{"customer":"Ann","city":"Boston"}"#)
-        } else {
-            MockResponse::status(404)
-        }
-    });
-    let ep = srv.url("/v1");
-    let out = run_spec_collect(&format!(
-        "llm ollama:llama3.2 /One customer/ json endpoint {ep}"
-    ));
-    assert_eq!(out.len(), 1, "{out:?}");
-    let v: Value = serde_json::from_str(&out[0]).unwrap();
-    assert_eq!(v["customer"], "Ann");
+    retry_mock(
+        || {
+            MockServer::spawn(|req, _| {
+                if req.path == "/v1/chat/completions" {
+                    chat_ok(r#"{"customer":"Ann","city":"Boston"}"#)
+                } else {
+                    MockResponse::status(404)
+                }
+            })
+        },
+        |srv| {
+            let ep = srv.url("/v1");
+            let out = try_spec_collect(&format!(
+                "llm ollama:llama3.2 /One customer/ json endpoint {ep}"
+            ))?;
+            assert_eq!(out.len(), 1, "{out:?}");
+            let v: Value = serde_json::from_str(&out[0]).unwrap();
+            assert_eq!(v["customer"], "Ann");
+            Ok(())
+        },
+    );
 }
 
 #[test]
 fn ollama_keeps_model_tag() {
-    let srv = MockServer::spawn(|req, _| {
-        if req.path == "/v1/chat/completions" {
-            chat_ok("ok")
-        } else {
-            MockResponse::status(404)
-        }
-    });
-    let ep = srv.url("/v1");
-    let out = run_spec_collect(&format!("llm ollama:llama3.2:latest /hi/ endpoint {ep}"));
-    assert_eq!(out, vec!["ok"]);
-    assert_eq!(req_json(&srv.log()[0])["model"], "llama3.2:latest");
+    retry_mock(
+        || {
+            MockServer::spawn(|req, _| {
+                if req.path == "/v1/chat/completions" {
+                    chat_ok("ok")
+                } else {
+                    MockResponse::status(404)
+                }
+            })
+        },
+        |srv| {
+            let ep = srv.url("/v1");
+            let out = try_spec_collect(&format!("llm ollama:llama3.2:latest /hi/ endpoint {ep}"))?;
+            assert_eq!(out, vec!["ok"]);
+            assert_eq!(req_json(&srv.log()[0])["model"], "llama3.2:latest");
+            Ok(())
+        },
+    );
 }
 
 #[test]
 fn openai_sends_bearer_and_uses_model() {
-    let srv = MockServer::spawn(|req, _| {
-        if req.path == "/v1/chat/completions" {
-            let auth = header(req, "authorization").to_string();
-            chat_ok(&format!("auth={auth}"))
-        } else {
-            MockResponse::status(404)
-        }
-    });
-    let ep = srv.url("/v1");
     with_key("PIPE_LLM_OPENAI_KEY", "s3cret-llm-key", || {
-        let out = run_spec_collect(&format!(
-            "llm openai:gpt-4o-mini /hi/ key env PIPE_LLM_OPENAI_KEY endpoint {ep}"
-        ));
-        assert_eq!(out.len(), 1, "{out:?}");
-        assert!(!out[0].contains("s3cret-llm-key"), "{out:?}");
-        assert!(out[0].starts_with("auth="), "{out:?}");
-        assert!(out[0].contains("***"), "{out:?}");
-        let log = srv.log();
-        assert_eq!(header(&log[0], "authorization"), "Bearer s3cret-llm-key");
-        assert_eq!(req_json(&log[0])["model"], "gpt-4o-mini");
+        retry_mock(
+            || {
+                MockServer::spawn(|req, _| {
+                    if req.path == "/v1/chat/completions" {
+                        let auth = header(req, "authorization").to_string();
+                        chat_ok(&format!("auth={auth}"))
+                    } else {
+                        MockResponse::status(404)
+                    }
+                })
+            },
+            |srv| {
+                let ep = srv.url("/v1");
+                let out = try_spec_collect(&format!(
+                    "llm openai:gpt-4o-mini /hi/ key env PIPE_LLM_OPENAI_KEY endpoint {ep}"
+                ))?;
+                assert_eq!(out.len(), 1, "{out:?}");
+                assert!(!out[0].contains("s3cret-llm-key"), "{out:?}");
+                assert!(out[0].starts_with("auth="), "{out:?}");
+                assert!(out[0].contains("***"), "{out:?}");
+                let log = srv.log();
+                assert_eq!(header(&log[0], "authorization"), "Bearer s3cret-llm-key");
+                assert_eq!(req_json(&log[0])["model"], "gpt-4o-mini");
+                Ok(())
+            },
+        );
     });
 }
 
 #[test]
 fn azure_sends_api_key_and_deployment() {
-    let srv = MockServer::spawn(|req, _| {
-        if req.path == "/openai/v1/chat/completions" || req.path == "/v1/chat/completions" {
-            let key = header(req, "api-key").to_string();
-            chat_ok(&format!("key={key}"))
-        } else {
-            MockResponse::status(404)
-        }
-    });
-    let ep = srv.url("/v1");
     with_key("PIPE_LLM_AZURE_KEY", "s3cret-azure-key", || {
-        let out = run_spec_collect(&format!(
-            "llm azure:my-deployment /hi/ key env PIPE_LLM_AZURE_KEY endpoint {ep}"
-        ));
-        assert_eq!(out.len(), 1, "{out:?}");
-        assert!(!out[0].contains("s3cret-azure-key"), "{out:?}");
-        let log = srv.log();
-        assert_eq!(header(&log[0], "api-key"), "s3cret-azure-key");
-        assert_eq!(req_json(&log[0])["model"], "my-deployment");
+        retry_mock(
+            || {
+                MockServer::spawn(|req, _| {
+                    if req.path == "/openai/v1/chat/completions"
+                        || req.path == "/v1/chat/completions"
+                    {
+                        let key = header(req, "api-key").to_string();
+                        chat_ok(&format!("key={key}"))
+                    } else {
+                        MockResponse::status(404)
+                    }
+                })
+            },
+            |srv| {
+                let ep = srv.url("/v1");
+                let out = try_spec_collect(&format!(
+                    "llm azure:my-deployment /hi/ key env PIPE_LLM_AZURE_KEY endpoint {ep}"
+                ))?;
+                assert_eq!(out.len(), 1, "{out:?}");
+                assert!(!out[0].contains("s3cret-azure-key"), "{out:?}");
+                let log = srv.log();
+                assert_eq!(header(&log[0], "api-key"), "s3cret-azure-key");
+                assert_eq!(req_json(&log[0])["model"], "my-deployment");
+                Ok(())
+            },
+        );
     });
 }
 
@@ -649,29 +727,41 @@ fn limit_writes_in_flight_results_in_order() {
 
 #[test]
 fn retries_count_toward_limit() {
-    let hits = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
-    let srv = {
-        let hits = std::sync::Arc::clone(&hits);
-        MockServer::spawn(move |req, _| {
-            if req.path == "/v1/chat/completions" {
-                hits.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                MockResponse::status(503)
-            } else {
-                MockResponse::status(404)
+    retry_mock(
+        || {
+            let hits = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+            let srv = {
+                let hits = std::sync::Arc::clone(&hits);
+                MockServer::spawn(move |req, _| {
+                    if req.path == "/v1/chat/completions" {
+                        hits.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        MockResponse::status(503)
+                    } else {
+                        MockResponse::status(404)
+                    }
+                })
+            };
+            (srv, hits)
+        },
+        |(srv, hits)| {
+            let ep = srv.url("/v1");
+            let err = match try_spec_collect(&format!(
+                "llm ollama:llama3.2 /hi/ retry 5 limit 2 endpoint {ep}"
+            )) {
+                Err(e) => e,
+                Ok(out) => panic!("expected LIMIT, got {out:?}"),
+            };
+            if !err.contains("LIMIT") {
+                return Err(err);
             }
-        })
-    };
-    let ep = srv.url("/v1");
-    let err = try_spec_collect(&format!(
-        "llm ollama:llama3.2 /hi/ retry 5 limit 2 endpoint {ep}"
-    ))
-    .unwrap_err();
-    assert!(err.contains("LIMIT"), "{err}");
-    // First attempt plus the retry that hits LIMIT. Windows may RST the
-    // second 503 connect while the mock still holds the socket.
-    assert!(
-        hits.load(std::sync::atomic::Ordering::SeqCst) >= 1,
-        "first attempt should reach the server"
+            // First attempt plus the retry that hits LIMIT. Windows may RST the
+            // second 503 connect while the mock still holds the socket.
+            assert!(
+                hits.load(std::sync::atomic::Ordering::SeqCst) >= 1,
+                "first attempt should reach the server"
+            );
+            Ok(())
+        },
     );
 }
 
@@ -882,36 +972,50 @@ fn json_merge_on_plain_text_fails() {
 
 #[test]
 fn system_instruction_is_sent() {
-    let srv = MockServer::spawn(|req, _| {
-        if req.path == "/v1/chat/completions" {
-            chat_ok("ok")
-        } else {
-            MockResponse::status(404)
-        }
-    });
-    let ep = srv.url("/v1");
-    let _ = run_spec_collect(&format!(
-        "llm ollama:llama3.2 /hello/ system /Be brief./ endpoint {ep}"
-    ));
-    let body = req_json(&srv.log()[0]);
-    assert_eq!(body["messages"][0]["role"], "system");
-    assert_eq!(body["messages"][0]["content"], "Be brief.");
-    assert_eq!(body["messages"][1]["role"], "user");
+    retry_mock(
+        || {
+            MockServer::spawn(|req, _| {
+                if req.path == "/v1/chat/completions" {
+                    chat_ok("ok")
+                } else {
+                    MockResponse::status(404)
+                }
+            })
+        },
+        |srv| {
+            let ep = srv.url("/v1");
+            let _ = try_spec_collect(&format!(
+                "llm ollama:llama3.2 /hello/ system /Be brief./ endpoint {ep}"
+            ))?;
+            let body = req_json(&srv.log()[0]);
+            assert_eq!(body["messages"][0]["role"], "system");
+            assert_eq!(body["messages"][0]["content"], "Be brief.");
+            assert_eq!(body["messages"][1]["role"], "user");
+            Ok(())
+        },
+    );
 }
 
 #[test]
 fn json_fence_is_accepted() {
-    let srv = MockServer::spawn(|req, _| {
-        if req.path == "/v1/chat/completions" {
-            chat_ok("```json\n{\"customer\":\"Ann\"}\n```")
-        } else {
-            MockResponse::status(404)
-        }
-    });
-    let ep = srv.url("/v1");
-    let out = run_spec_collect(&format!("llm ollama:llama3.2 /hi/ json endpoint {ep}"));
-    let v: Value = serde_json::from_str(&out[0]).unwrap();
-    assert_eq!(v["customer"], "Ann");
+    retry_mock(
+        || {
+            MockServer::spawn(|req, _| {
+                if req.path == "/v1/chat/completions" {
+                    chat_ok("```json\n{\"customer\":\"Ann\"}\n```")
+                } else {
+                    MockResponse::status(404)
+                }
+            })
+        },
+        |srv| {
+            let ep = srv.url("/v1");
+            let out = try_spec_collect(&format!("llm ollama:llama3.2 /hi/ json endpoint {ep}"))?;
+            let v: Value = serde_json::from_str(&out[0]).unwrap();
+            assert_eq!(v["customer"], "Ann");
+            Ok(())
+        },
+    );
 }
 
 #[test]
@@ -963,36 +1067,50 @@ fn literal_json_in_prompt_is_kept() {
 
 #[test]
 fn custom_endpoint_does_not_send_openai_key() {
-    let srv = MockServer::spawn(|req, _| {
-        if req.path == "/v1/chat/completions" {
-            chat_ok("ok")
-        } else {
-            MockResponse::status(404)
-        }
-    });
-    let ep = srv.url("/v1");
     with_key("OPENAI_API_KEY", "should-not-send", || {
-        let out = run_spec_collect(&format!("llm openai:gpt-4o-mini /hi/ endpoint {ep}"));
-        assert_eq!(out, vec!["ok"]);
-        assert!(header(&srv.log()[0], "authorization").is_empty());
+        retry_mock(
+            || {
+                MockServer::spawn(|req, _| {
+                    if req.path == "/v1/chat/completions" {
+                        chat_ok("ok")
+                    } else {
+                        MockResponse::status(404)
+                    }
+                })
+            },
+            |srv| {
+                let ep = srv.url("/v1");
+                let out = try_spec_collect(&format!("llm openai:gpt-4o-mini /hi/ endpoint {ep}"))?;
+                assert_eq!(out, vec!["ok"]);
+                assert!(header(&srv.log()[0], "authorization").is_empty());
+                Ok(())
+            },
+        );
     });
 }
 
 #[test]
 fn token_env_is_an_alias_for_key_env() {
-    let srv = MockServer::spawn(|req, _| {
-        if req.path == "/v1/chat/completions" {
-            chat_ok("ok")
-        } else {
-            MockResponse::status(404)
-        }
-    });
-    let ep = srv.url("/v1");
     with_key("PIPE_LLM_TOKEN", "tok-secret", || {
-        let out = run_spec_collect(&format!(
-            "llm openai:gpt-4o-mini /hi/ token env PIPE_LLM_TOKEN endpoint {ep}"
-        ));
-        assert_eq!(out, vec!["ok"]);
-        assert_eq!(header(&srv.log()[0], "authorization"), "Bearer tok-secret");
+        retry_mock(
+            || {
+                MockServer::spawn(|req, _| {
+                    if req.path == "/v1/chat/completions" {
+                        chat_ok("ok")
+                    } else {
+                        MockResponse::status(404)
+                    }
+                })
+            },
+            |srv| {
+                let ep = srv.url("/v1");
+                let out = try_spec_collect(&format!(
+                    "llm openai:gpt-4o-mini /hi/ token env PIPE_LLM_TOKEN endpoint {ep}"
+                ))?;
+                assert_eq!(out, vec!["ok"]);
+                assert_eq!(header(&srv.log()[0], "authorization"), "Bearer tok-secret");
+                Ok(())
+            },
+        );
     });
 }

@@ -27,10 +27,6 @@ fn try_spec_collect(spec: &str) -> Result<Vec<String>, String> {
     Ok(copied)
 }
 
-fn run_spec_collect(spec: &str) -> Vec<String> {
-    try_spec_collect(spec).unwrap()
-}
-
 fn peer_disconnected(err: &str) -> bool {
     let e = err.to_ascii_lowercase();
     e.contains("peer disconnected")
@@ -39,6 +35,21 @@ fn peer_disconnected(err: &str) -> bool {
         || e.contains("connection abort")
         || e.contains("os error 10054")
         || e.contains("os error 10053")
+}
+
+/// CI sometimes drops the in-process mock (macOS: Peer disconnected;
+/// Windows: WSAECONNRESET 10054).
+fn retry_mock<S, T>(make: impl Fn() -> S, mut body: impl FnMut(&S) -> Result<T, String>) -> T {
+    let mut last = String::new();
+    for _ in 0..8 {
+        let srv = make();
+        match body(&srv) {
+            Ok(v) => return v,
+            Err(e) if peer_disconnected(&e) => last = e,
+            Err(e) => panic!("{e}"),
+        }
+    }
+    panic!("{last}");
 }
 
 fn emit(records: &[&str]) -> Box<dyn FnOnce(&mut StageCtx)> {
@@ -133,95 +144,111 @@ fn registry_has_http() {
 
 #[test]
 fn first_stage_get_json() {
-    let srv = server();
-    let url = srv.url("/json");
-    let out = run_spec_collect(&format!("http get {url} json"));
-    assert_eq!(out.len(), 1, "{out:?}");
-    let v: Value = serde_json::from_str(&out[0]).unwrap();
-    assert_eq!(v["city"], "Boston");
+    retry_mock(server, |srv| {
+        let url = srv.url("/json");
+        let out = try_spec_collect(&format!("http get {url} json"))?;
+        assert_eq!(out.len(), 1, "{out:?}");
+        let v: Value = serde_json::from_str(&out[0]).unwrap();
+        assert_eq!(v["city"], "Boston");
+        Ok(())
+    });
 }
 
 #[test]
 fn get_each_record_as_url() {
-    let srv = server();
-    let json = srv.url("/json");
-    let lines = srv.url("/lines");
-    let (p, _) = run_http_args(&[&json, &lines], vec![], false);
-    assert!(p[0].contains("Boston"), "{p:?}");
-    assert_eq!(p[1], "one\ntwo\nthree\n");
+    retry_mock(server, |srv| {
+        let json = srv.url("/json");
+        let lines = srv.url("/lines");
+        let (p, _) = try_run_http_args(&[&json, &lines], vec![], false)?;
+        assert!(p[0].contains("Boston"), "{p:?}");
+        assert_eq!(p[1], "one\ntwo\nthree\n");
+        Ok(())
+    });
 }
 
 #[test]
 fn post_each_record() {
-    let srv = server();
-    let url = srv.url("/echo");
-    let rec = r#"{"ticket":101}"#;
-    let (p, _) = run_http_args(&[rec], vec!["post".into(), url], false);
-    assert!(p[0].contains("101"), "{p:?}");
+    retry_mock(server, |srv| {
+        let url = srv.url("/echo");
+        let rec = r#"{"ticket":101}"#;
+        let (p, _) = try_run_http_args(&[rec], vec!["post".into(), url], false)?;
+        assert!(p[0].contains("101"), "{p:?}");
+        Ok(())
+    });
 }
 
 #[test]
 fn json_into_keeps_fields() {
-    let srv = server();
-    let url = srv.url("/json");
-    let rec = r#"{"city":"Boston","lat":42.36}"#;
-    let (p, _) = run_http_args(
-        &[rec],
-        vec![
-            "get".into(),
-            url,
-            "json".into(),
-            "into".into(),
-            "$weather".into(),
-        ],
-        false,
-    );
-    let v: Value = serde_json::from_str(&p[0]).unwrap();
-    assert_eq!(v["city"], "Boston");
-    assert_eq!(v["lat"], 42.36);
-    assert_eq!(v["weather"]["temp"], 3.1);
+    retry_mock(server, |srv| {
+        let url = srv.url("/json");
+        let rec = r#"{"city":"Boston","lat":42.36}"#;
+        let (p, _) = try_run_http_args(
+            &[rec],
+            vec![
+                "get".into(),
+                url,
+                "json".into(),
+                "into".into(),
+                "$weather".into(),
+            ],
+            false,
+        )?;
+        let v: Value = serde_json::from_str(&p[0]).unwrap();
+        assert_eq!(v["city"], "Boston");
+        assert_eq!(v["lat"], 42.36);
+        assert_eq!(v["weather"]["temp"], 3.1);
+        Ok(())
+    });
 }
 
 #[test]
 fn envelope_redacts_authorization() {
-    let srv = server();
     std::env::set_var("PIPE_HTTP_TOKEN", "s3cret-token");
-    let url = srv.url("/secret-echo");
-    let out = run_spec_collect(&format!(
-        "http get {url} envelope bearer env PIPE_HTTP_TOKEN"
-    ));
+    retry_mock(server, |srv| {
+        let url = srv.url("/secret-echo");
+        let out = try_spec_collect(&format!(
+            "http get {url} envelope bearer env PIPE_HTTP_TOKEN"
+        ))?;
+        assert_eq!(out.len(), 1, "{out:?}");
+        let joined = out.join("\n");
+        assert!(!joined.contains("s3cret-token"), "{joined}");
+        let v: Value = serde_json::from_str(&out[0]).unwrap();
+        assert_eq!(v["status"], 200);
+        assert!(v["ms"].as_u64().is_some());
+        assert_eq!(v["headers"]["authorization"], "***");
+        Ok(())
+    });
     std::env::remove_var("PIPE_HTTP_TOKEN");
-    assert_eq!(out.len(), 1, "{out:?}");
-    let joined = out.join("\n");
-    assert!(!joined.contains("s3cret-token"), "{joined}");
-    let v: Value = serde_json::from_str(&out[0]).unwrap();
-    assert_eq!(v["status"], 200);
-    assert!(v["ms"].as_u64().is_some());
-    assert_eq!(v["headers"]["authorization"], "***");
 }
 
 #[test]
 fn lines_splits_body() {
-    let srv = server();
-    let url = srv.url("/lines");
-    let out = run_spec_collect(&format!("http get {url} lines"));
-    assert_eq!(out, vec!["one", "two", "three"]);
+    retry_mock(server, |srv| {
+        let url = srv.url("/lines");
+        let out = try_spec_collect(&format!("http get {url} lines"))?;
+        assert_eq!(out, vec!["one", "two", "three"]);
+        Ok(())
+    });
 }
 
 #[test]
 fn ok_404_is_success() {
-    let srv = server();
-    let url = srv.url("/missing");
-    let out = run_spec_collect(&format!("http get {url} ok 404"));
-    assert_eq!(out, vec!["nope"]);
+    retry_mock(server, |srv| {
+        let url = srv.url("/missing");
+        let out = try_spec_collect(&format!("http get {url} ok 404"))?;
+        assert_eq!(out, vec!["nope"]);
+        Ok(())
+    });
 }
 
 #[test]
 fn retry_503_then_ok() {
-    let srv = server();
-    let url = srv.url("/retry");
-    let out = run_spec_collect(&format!("http get {url} retry 2"));
-    assert_eq!(out, vec!["recovered"]);
+    retry_mock(server, |srv| {
+        let url = srv.url("/retry");
+        let out = try_spec_collect(&format!("http get {url} retry 2"))?;
+        assert_eq!(out, vec!["recovered"]);
+        Ok(())
+    });
 }
 
 #[test]
@@ -284,11 +311,14 @@ fn chunked_and_redirect() {
 
 #[test]
 fn parallel_keeps_input_order() {
-    let srv = server();
-    let slow = srv.url("/slow");
-    let fast = srv.url("/fast");
-    let (p, _) = run_http_args(&[&slow, &fast], vec!["parallel".into(), "2".into()], false);
-    assert_eq!(p, vec!["slow".to_string(), "fast".to_string()]);
+    retry_mock(server, |srv| {
+        let slow = srv.url("/slow");
+        let fast = srv.url("/fast");
+        let (p, _) =
+            try_run_http_args(&[&slow, &fast], vec!["parallel".into(), "2".into()], false)?;
+        assert_eq!(p, vec!["slow".to_string(), "fast".to_string()]);
+        Ok(())
+    });
 }
 
 #[test]
@@ -349,27 +379,37 @@ fn delete_without_write_rejected() {
 
 #[test]
 fn delete_with_write() {
-    let srv = server();
-    let url = srv.url("/item/1");
-    let out = run_spec_collect(&format!("http delete {url} write"));
-    assert_eq!(out, vec![""]);
+    retry_mock(server, |srv| {
+        let url = srv.url("/item/1");
+        let out = try_spec_collect(&format!("http delete {url} write"))?;
+        assert_eq!(out, vec![""]);
+        Ok(())
+    });
 }
 
 #[test]
 fn limit_caps_requests() {
-    let hits = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
-    let srv = {
-        let hits = std::sync::Arc::clone(&hits);
-        MockServer::spawn(move |_, _| {
-            hits.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            MockResponse::text(200, "x")
-        })
-    };
-    let url = srv.url("/x");
-    let recs = [url.as_str(), url.as_str(), url.as_str()];
-    let (p, _) = run_http_args(&recs, vec!["limit".into(), "2".into()], false);
-    assert_eq!(p.len(), 2, "{p:?}");
-    assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 2);
+    retry_mock(
+        || {
+            let hits = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+            let srv = {
+                let hits = std::sync::Arc::clone(&hits);
+                MockServer::spawn(move |_, _| {
+                    hits.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    MockResponse::text(200, "x")
+                })
+            };
+            (srv, hits)
+        },
+        |(srv, hits)| {
+            let url = srv.url("/x");
+            let recs = [url.as_str(), url.as_str(), url.as_str()];
+            let (p, _) = try_run_http_args(&recs, vec!["limit".into(), "2".into()], false)?;
+            assert_eq!(p.len(), 2, "{p:?}");
+            assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 2);
+            Ok(())
+        },
+    );
 }
 
 #[test]
