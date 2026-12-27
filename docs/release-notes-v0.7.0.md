@@ -2,7 +2,8 @@
 
 This release adds `LLM` so you can send a prompt to an OpenAI-compatible
 language model from a pipeline, the same way `HTTP` fetches a URL: one
-call as the first stage, or one call per input record. It also stops
+call as the first stage, or one call per input record. The providers
+are OpenAI, Azure OpenAI, Ollama, and OpenRouter. It also stops
 sending Google Sheets and HTTP credentials to a host taken from a URL
 or a redirect, and updates a handful of lockfile crates for published
 security issues. `pipe --version` prints `pipe 0.7.0`. The download is
@@ -17,9 +18,14 @@ Regina.
   `OPENAI_API_KEY`. Azure OpenAI is `azure:<deployment>` and reads
   `AZURE_OPENAI_API_KEY` plus `AZURE_OPENAI_ENDPOINT` (the Azure
   OpenAI v1 API). Ollama is `ollama:<model>`, talks to
-  `http://localhost:11434/v1` by default, and needs no key. The split
-  is on the first colon, so an Ollama tag such as `llama3.2:latest`
-  stays part of the model name.
+  `http://localhost:11434/v1` by default, and needs no key.
+  OpenRouter is `openrouter:<model>`, talks to
+  `https://openrouter.ai/api/v1`, and reads `OPENROUTER_API_KEY`. The
+  split is on the first colon, so an Ollama tag such as
+  `llama3.2:latest` stays part of the model name, and an OpenRouter
+  id such as `anthropic/claude-sonnet-4` or
+  `meta-llama/llama-3.3-70b-instruct:free` stays part of the model
+  name too.
 
 - As the first stage, `llm` makes one call and writes the reply as
   one record per line. With `json`, it asks the model for
@@ -78,14 +84,30 @@ Regina.
   with `./pipe` and single quotes around the specification so `$field`
   names reach `pipe` as those characters.
 
+- The same reviews file works with OpenRouter. The id after
+  `openrouter:` is passed through unchanged, including the slash. A
+  variant tag after a second colon is kept as part of the model name
+  too. The sentiments in that block are a sample of the shape of the
+  output.
+
+  ```text
+  set OPENROUTER_API_KEY=paste-the-key-here
+  pipe "< examples\reviews.csv | csv | llm openrouter:anthropic/claude-sonnet-4 /Rate the sentiment of this review: {$review_text}/ into $sentiment | console"
+  ```
+
+  ```text
+  {"review_text":"The marina office was helpful and the slip was clean","stars":5,"sentiment":"positive"}
+  {"review_text":"The fuel dock ran out of diesel on Saturday","stars":2,"sentiment":"negative"}
+  ```
+
 - `ENDPOINT url` points the request at another OpenAI-compatible root
-  and does not send `OPENAI_API_KEY` or `AZURE_OPENAI_API_KEY`. Those
-  keys stay with that provider’s own host. If the other host needs a
-  key, pass `KEY ENV` (or `TOKEN ENV`) with a variable that holds that
-  host’s key. Do not point `ENDPOINT` at a local server and pass
-  `OPENAI_API_KEY`. A literal key on the command line is rejected.
-  Key values never appear in messages, the trace, or the GUI Records
-  pane.
+  and does not send `OPENAI_API_KEY`, `AZURE_OPENAI_API_KEY`, or
+  `OPENROUTER_API_KEY`. Those keys stay with that provider’s own host.
+  If the other host needs a key, pass `KEY ENV` (or `TOKEN ENV`) with
+  a variable that holds that host’s key. Do not point `ENDPOINT` at a
+  local server and pass a production key. A literal key on the command
+  line is rejected. Key values never appear in messages, the trace, or
+  the GUI Records pane.
 
 - The primary output gets successful replies. The secondary output
   gets one JSON record per failure, with `input`, `url`, `status`, and
@@ -153,9 +175,14 @@ User guide (tutorial, walkthroughs, reference, glossary, FAQ):
 - The `LLM` stage, `llm <provider>:<model> <delimited prompt>` plus
   optional JSON, INTO $field, SYSTEM, KEY ENV or TOKEN ENV, ENDPOINT,
   TIMEOUT, RETRY, PARALLEL, and LIMIT. Providers are `openai:<model>`,
-  `azure:<deployment>`, and `ollama:<model>`, split on the first colon
-  so an Ollama tag stays on the model. All three use the
+  `azure:<deployment>`, `ollama:<model>`, and `openrouter:<model>`,
+  split on the first colon so an Ollama tag or an OpenRouter id with
+  slashes and extra colons stays on the model. All four use the
   OpenAI-compatible chat completions API.
+- OpenRouter is `openrouter:<model>`. It talks to
+  `https://openrouter.ai/api/v1` and reads `OPENROUTER_API_KEY`.
+  Model IDs such as `anthropic/claude-sonnet-4` and
+  `meta-llama/llama-3.3-70b-instruct:free` pass through unchanged.
 - As the first stage it makes one call and writes one record per
   line. With `json` it asks for `{"records":[...]}` and writes one
   record per object. Later in a pipeline it makes one call per
@@ -164,9 +191,9 @@ User guide (tutorial, walkthroughs, reference, glossary, FAQ):
   object and adds the reply. `json` merges object fields into the
   input.
 - `ENDPOINT url` selects another OpenAI-compatible host and does not
-  send `OPENAI_API_KEY` or `AZURE_OPENAI_API_KEY`. Literal keys on
-  the command line are rejected. Keys never appear in errors, traces,
-  or GUI output.
+  send `OPENAI_API_KEY`, `AZURE_OPENAI_API_KEY`, or
+  `OPENROUTER_API_KEY`. Literal keys on the command line are
+  rejected. Keys never appear in errors, traces, or GUI output.
 - `LIMIT n` defaults to 1000 and counts retries. Paid-for replies
   are written in input order, then a further call fails rather than
   dropping those records. Failures go to the secondary output.

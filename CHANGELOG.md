@@ -39,14 +39,17 @@ workspace version in `Cargo.toml`.
   `llm <provider>:<model> <delimited prompt>` plus optional JSON,
   INTO $field, SYSTEM, KEY ENV or TOKEN ENV, ENDPOINT, TIMEOUT, RETRY,
   PARALLEL, and LIMIT. Providers are `openai:<model>`,
-  `azure:<deployment>`, and `ollama:<model>`, split on the first colon
-  so an Ollama tag stays on the model. All three use the
+  `azure:<deployment>`, `ollama:<model>`, and `openrouter:<model>`,
+  split on the first colon so an Ollama tag or an OpenRouter id with
+  slashes and extra colons stays on the model. All four use the
   OpenAI-compatible chat completions API. OpenAI reads `OPENAI_API_KEY`.
   Azure reads `AZURE_OPENAI_API_KEY` and `AZURE_OPENAI_ENDPOINT` (Azure
   OpenAI v1 API). Ollama defaults to `http://localhost:11434/v1` and
-  needs no key. `ENDPOINT url` selects another OpenAI-compatible host
-  and does not send `OPENAI_API_KEY` or `AZURE_OPENAI_API_KEY`; pass
-  `KEY ENV` if that host needs its own key. Literal keys on the command
+  needs no key. OpenRouter reads `OPENROUTER_API_KEY` and talks to
+  `https://openrouter.ai/api/v1`. `ENDPOINT url` selects another
+  OpenAI-compatible host and does not send `OPENAI_API_KEY`,
+  `AZURE_OPENAI_API_KEY`, or `OPENROUTER_API_KEY`; pass `KEY ENV` if
+  that host needs its own key. Literal keys on the command
   line are rejected. Keys never appear in errors, traces, or GUI output.
   As the first stage it makes one call and writes one record per line.
   With `json` it asks for `{"records":[...]}` so OpenAI JSON mode still
