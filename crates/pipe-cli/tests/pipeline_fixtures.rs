@@ -449,14 +449,16 @@ fn pipeline_fixtures_run() {
 #[test]
 fn root_readme_opening_example_is_the_orders_csv_pipe() {
     let root = repo_root();
-    std::env::set_current_dir(&root).expect("chdir repo root");
     let readme = fs::read_to_string(root.join("README.md")).unwrap();
     let spec = "< examples/orders.csv | csv | json add $total = $qty * $amount | pick $total > /100/ | spec $customer 1 / spent / next $total next | console";
     assert!(
         readme.contains(spec),
         "root README opening example must keep this specification"
     );
-    let got = run_case(spec).expect("opening example should run");
+    let orders = root.join("examples/orders.csv");
+    let orders = orders.to_string_lossy().replace('\\', "/");
+    let spec_to_run = spec.replace("examples/orders.csv", &orders);
+    let got = run_case(&spec_to_run).expect("opening example should run");
     assert_eq!(
         got.primary,
         vec!["Ann spent 360".to_string(), "Cam spent 400".to_string()]
