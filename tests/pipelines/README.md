@@ -6,7 +6,10 @@ and is part of `cargo test --workspace`.
 
 `docs/examples-reference.md` `pipe "…"` lines are harvested into
 `readme-harvest.pipefix`. A completeness test fails if a catalog `pipe` line
-is missing from that file.
+is missing from that file. The root README opening example is checked
+separately: that specification must run without changing the process
+working directory, and the README must show its output one record per
+line.
 
 ## Format
 

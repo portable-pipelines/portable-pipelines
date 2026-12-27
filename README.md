@@ -4,7 +4,43 @@
 
 Portable Pipelines is a portable implementation of IBM's **CMS Pipelines** (z/VM) for Windows, macOS, and Linux.
 
-Records flow through **stages** connected by `|`. Stages never call each other; they only **read/write via a coroutine dispatcher**, following John Hartmann’s design.
+John Hartmann created CMS Pipelines. He was a legend, a truly great man, and a friend and mentor to many. Portable Pipelines carries his work forward to CSV files, Excel workbooks, databases, and even language models.
+
+## Download
+
+The command is `pipe`. These links always fetch the current release:
+
+- [Windows x64](https://github.com/portable-pipelines/portable-pipelines/releases/latest/download/pipe-windows-x64.zip)
+- [macOS on Apple silicon](https://github.com/portable-pipelines/portable-pipelines/releases/latest/download/pipe-macos-arm64.tar.gz)
+- [macOS on Intel](https://github.com/portable-pipelines/portable-pipelines/releases/latest/download/pipe-macos-x86_64.tar.gz)
+- [Linux x86_64](https://github.com/portable-pipelines/portable-pipelines/releases/latest/download/pipe-linux-x86_64.tar.gz)
+
+The [website](https://portable-pipelines.github.io/) has the same files under [Install](https://portable-pipelines.github.io/#install), along with a longer tour. You can also open the [latest GitHub Release](https://github.com/portable-pipelines/portable-pipelines/releases/latest).
+
+Unpack the archive and run the commands below from that folder. Each download includes `pipe`, the Portable Pipelines GUI, and the `examples` directory. If you are building from a clone, see [Build and run](#build-and-run).
+
+## A first pipeline
+
+This pipeline reads `examples/orders.csv`, which ships in the download and in this repository. The file has three customers, with a quantity and an amount on each row. The pipe keeps the customers who spent more than 100 and prints a short line for each.
+
+On Windows, in Command Prompt:
+
+```text
+pipe "< examples\orders.csv | csv | json add $total = $qty * $amount | pick $total > /100/ | spec $customer 1 / spent / next $total next | console"
+```
+
+On Linux and macOS:
+
+```text
+./pipe '< examples/orders.csv | csv | json add $total = $qty * $amount | pick $total > /100/ | spec $customer 1 / spent / next $total next | console'
+```
+
+```text
+Ann spent 360
+Cam spent 400
+```
+
+A dollar sign followed by a field name, such as `$qty`, is the value of that field. On Linux and macOS the pipeline is in single quotes so those names reach `pipe` as written. To watch the same specification as a graph, run `pipe --gui` from the unpacked folder.
 
 ## Status
 
