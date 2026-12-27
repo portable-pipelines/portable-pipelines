@@ -56,6 +56,7 @@ pipe "< examples\orders.csv | csv | gsheets write YOUR_SHEET_ID APPEND TOKEN ENV
 pipe "< examples\orders.csv | csv | gsheets write YOUR_SHEET_ID REPLACE KEYFILE C:\keys\sheets.json | console"
 pipe "llm ollama:llama3.2 /List five fictional customers with city and total/ json | console"
 pipe "< examples\reviews.csv | csv | llm azure:my-deployment /Rate the sentiment of this review: {$review_text}/ into $sentiment | console"
+pipe "< examples\reviews.csv | csv | llm openrouter:anthropic/claude-sonnet-4 /Rate the sentiment of this review: {$review_text}/ into $sentiment | console"
 pipe "llm openai:gpt-4o-mini /Say hello in one line/ key env OPENAI_API_KEY | console"
 pipe "< examples\library.json | spec $books.0.title 1 | console"
 pipe "< examples\library.json | json split $books | spec $title 1 | console"
@@ -69,7 +70,7 @@ A dollar sign followed by a field name, such as `$qty`, is the value of that fie
 
 Replace `YOUR_SHEET_ID` with the ID from your spreadsheet URL (the long token between `/d/` and `/edit`). For a public read with no token and no key file, open Share in Google Sheets and choose Anyone with the link can view. That is the ordinary Share menu, not a special API option. `TOKEN ENV` and `KEYFILE` are for a private sheet and for every write. `REPLACE` is the default write; `APPEND` adds rows.
 
-The `llm` lines need a model. Ollama on this machine needs no key. Azure needs `AZURE_OPENAI_API_KEY` and `AZURE_OPENAI_ENDPOINT`. OpenAI needs `OPENAI_API_KEY`. A live model writes its own text; the docs show the shape of the output.
+The `llm` lines need a model. Ollama on this machine needs no key. Azure needs `AZURE_OPENAI_API_KEY` and `AZURE_OPENAI_ENDPOINT`. OpenAI needs `OPENAI_API_KEY`. OpenRouter needs `OPENROUTER_API_KEY`. A live model writes its own text; the docs show the shape of the output.
 
 In Command Prompt you can leave off the `.\`. A space before `|` becomes part of the record (a trailing blank), so the first example has no space before `|`.
 
@@ -105,6 +106,7 @@ Linux and macOS, from the folder that contains `pipe`:
 ./pipe '< examples/orders.csv | csv | gsheets write YOUR_SHEET_ID REPLACE KEYFILE keys/sheets.json | console'
 ./pipe 'llm ollama:llama3.2 /List five fictional customers with city and total/ json | console'
 ./pipe '< examples/reviews.csv | csv | llm azure:my-deployment /Rate the sentiment of this review: {$review_text}/ into $sentiment | console'
+./pipe '< examples/reviews.csv | csv | llm openrouter:anthropic/claude-sonnet-4 /Rate the sentiment of this review: {$review_text}/ into $sentiment | console'
 ./pipe 'llm openai:gpt-4o-mini /Say hello in one line/ key env OPENAI_API_KEY | console'
 ./pipe '< examples/library.json | spec $books.0.title 1 | console'
 ./pipe '< examples/library.json | json split $books | spec $title 1 | console'
