@@ -1,7 +1,7 @@
 {
-  "notes_file": "docs/release-notes-v0.6.0.md",
+  "notes_file": "docs/release-notes-v0.7.0.md",
   "publish": true,
   "schema_version": 1,
-  "tag": "v0.6.0",
-  "version": "0.6.0"
+  "tag": "v0.7.0",
+  "version": "0.7.0"
 }
