@@ -7029,8 +7029,8 @@ pipe "< examples/orders.csv | csv | gsheets write YOUR_SHEET_ID REPLACE KEYFILE 
 ```
 
 `LLM` sends a prompt to a language model. Ollama on this machine needs no
-key. Azure and OpenAI read a key from the environment. A live model writes
-its own text, so the harvest does not run these lines:
+key. Azure, OpenAI, and OpenRouter read a key from the environment. A live
+model writes its own text, so the harvest does not run these lines:
 
 ```text
 pipe "llm ollama:llama3.2 /List five fictional customers with city and total/ json | console"
@@ -7038,6 +7038,10 @@ pipe "llm ollama:llama3.2 /List five fictional customers with city and total/ js
 
 ```text
 pipe "< examples/reviews.csv | csv | llm azure:my-deployment /Rate the sentiment of this review: {$review_text}/ into $sentiment | console"
+```
+
+```text
+pipe "< examples/reviews.csv | csv | llm openrouter:anthropic/claude-sonnet-4 /Rate the sentiment of this review: {$review_text}/ into $sentiment | console"
 ```
 
 ```text

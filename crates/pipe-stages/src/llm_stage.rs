@@ -1,6 +1,6 @@
 //! LLM — portable stage. One chat completion as the first stage, or one per
-//! input record. OpenAI, Azure OpenAI, and Ollama share the OpenAI-compatible
-//! chat completions API.
+//! input record. OpenAI, Azure OpenAI, Ollama, and OpenRouter share the
+//! OpenAI-compatible chat completions API.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -31,11 +31,14 @@ const JSON_SYSTEM_FIRST: &str = concat!(
 const JSON_SYSTEM_MIDDLE: &str =
     "Reply with JSON only. Use a single JSON object. Do not wrap the reply in markdown.";
 
+const PROVIDERS_HINT: &str = "openai, azure, ollama, or openrouter";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Provider {
     OpenAi,
     Azure,
     Ollama,
+    OpenRouter,
 }
 
 impl Provider {
@@ -44,6 +47,7 @@ impl Provider {
             Self::OpenAi => "openai",
             Self::Azure => "azure",
             Self::Ollama => "ollama",
+            Self::OpenRouter => "openrouter",
         }
     }
 
@@ -52,6 +56,7 @@ impl Provider {
             Self::OpenAi => Some("OPENAI_API_KEY"),
             Self::Azure => Some("AZURE_OPENAI_API_KEY"),
             Self::Ollama => None,
+            Self::OpenRouter => Some("OPENROUTER_API_KEY"),
         }
     }
 }
@@ -85,10 +90,9 @@ pub fn check_llm(args: &[String]) -> Result<(), String> {
 
 pub fn parse_llm(args: &[String]) -> Result<LlmSpec, String> {
     if args.is_empty() {
-        return Err(
-            "provider:model is required (openai, azure, or ollama, then a colon, then the model)"
-                .into(),
-        );
+        return Err(format!(
+            "provider:model is required ({PROVIDERS_HINT}, then a colon, then the model)"
+        ));
     }
     let (provider, model) = parse_target(&args[0])?;
     let prompt_tok = args
@@ -226,10 +230,9 @@ pub fn parse_llm(args: &[String]) -> Result<LlmSpec, String> {
 
 fn parse_target(tok: &str) -> Result<(Provider, String), String> {
     let Some((prov, model)) = tok.split_once(':') else {
-        return Err(
-            "provider:model is required (openai, azure, or ollama, then a colon, then the model)"
-                .into(),
-        );
+        return Err(format!(
+            "provider:model is required ({PROVIDERS_HINT}, then a colon, then the model)"
+        ));
     };
     if model.is_empty() {
         return Err("a model name is required after the colon".into());
@@ -238,10 +241,9 @@ fn parse_target(tok: &str) -> Result<(Provider, String), String> {
         "openai" => Provider::OpenAi,
         "azure" => Provider::Azure,
         "ollama" => Provider::Ollama,
+        "openrouter" => Provider::OpenRouter,
         other => {
-            return Err(format!(
-                "unknown provider {other}; use openai, azure, or ollama"
-            ));
+            return Err(format!("unknown provider {other}; use {PROVIDERS_HINT}"));
         }
     };
     Ok((provider, model.to_string()))
@@ -508,6 +510,7 @@ fn completions_url(spec: &LlmSpec) -> Result<String, String> {
         None => match spec.provider {
             Provider::OpenAi => "https://api.openai.com/v1".into(),
             Provider::Ollama => "http://localhost:11434/v1".into(),
+            Provider::OpenRouter => "https://openrouter.ai/api/v1".into(),
             Provider::Azure => {
                 let e = std::env::var("AZURE_OPENAI_ENDPOINT").map_err(|_| {
                     "environment variable AZURE_OPENAI_ENDPOINT is not set".to_string()
@@ -553,7 +556,7 @@ fn auth_headers(spec: &LlmSpec) -> Vec<Header> {
             name: "api-key".into(),
             value: HeaderValue::Env(Secret::from_env(var)),
         },
-        Provider::OpenAi | Provider::Ollama => Header {
+        Provider::OpenAi | Provider::Ollama | Provider::OpenRouter => Header {
             name: "Authorization".into(),
             value: HeaderValue::BearerEnv(Secret::from_env(var)),
         },
@@ -1016,6 +1019,20 @@ mod tests {
     }
 
     #[test]
+    fn parse_openrouter_slash_and_variant() {
+        let s = parse_llm(&args(&["openrouter:anthropic/claude-sonnet-4", "/hello/"])).unwrap();
+        assert_eq!(s.provider, Provider::OpenRouter);
+        assert_eq!(s.model, "anthropic/claude-sonnet-4");
+        let free = parse_llm(&args(&[
+            "openrouter:meta-llama/llama-3.3-70b-instruct:free",
+            "/hello/",
+        ]))
+        .unwrap();
+        assert_eq!(free.provider, Provider::OpenRouter);
+        assert_eq!(free.model, "meta-llama/llama-3.3-70b-instruct:free");
+    }
+
+    #[test]
     fn parse_into_json_system() {
         let s = parse_llm(&args(&[
             "azure:my-deployment",
@@ -1045,6 +1062,16 @@ mod tests {
     fn unknown_provider() {
         let err = parse_llm(&args(&["acme:model", "/hi/"])).unwrap_err();
         assert!(err.contains("unknown provider"), "{err}");
+        assert!(err.contains("openrouter"), "{err}");
+    }
+
+    #[test]
+    fn openrouter_default_url() {
+        let spec = parse_llm(&args(&["openrouter:anthropic/claude-sonnet-4", "/hi/"])).unwrap();
+        assert_eq!(
+            completions_url(&spec).unwrap(),
+            "https://openrouter.ai/api/v1/chat/completions"
+        );
     }
 
     #[test]
@@ -1144,6 +1171,17 @@ mod tests {
         assert_eq!(auth_headers(&with_key).len(), 1);
         let openai_default = parse_llm(&args(&["openai:gpt-4o-mini", "/hi/"])).unwrap();
         assert_eq!(auth_headers(&openai_default).len(), 1);
+        let openrouter = parse_llm(&args(&[
+            "openrouter:anthropic/claude-sonnet-4",
+            "/hi/",
+            "endpoint",
+            "http://127.0.0.1:9/v1",
+        ]))
+        .unwrap();
+        assert!(auth_headers(&openrouter).is_empty());
+        let openrouter_default =
+            parse_llm(&args(&["openrouter:anthropic/claude-sonnet-4", "/hi/"])).unwrap();
+        assert_eq!(auth_headers(&openrouter_default).len(), 1);
     }
 
     #[test]

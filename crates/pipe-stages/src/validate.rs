@@ -307,6 +307,11 @@ mod tests {
     fn llm_operands() {
         ok("LLM", "ollama:llama3.2 /hello/");
         ok("LLM", "openai:gpt-4o-mini /hi/ json");
+        ok("LLM", "openrouter:anthropic/claude-sonnet-4 /hi/");
+        ok(
+            "LLM",
+            "openrouter:meta-llama/llama-3.3-70b-instruct:free /hi/",
+        );
         ok(
             "LLM",
             "azure:my-deployment /Rate {$review_text}/ into $sentiment",
