@@ -449,7 +449,9 @@ fn pipeline_fixtures_run() {
 #[test]
 fn root_readme_opening_example_is_the_orders_csv_pipe() {
     let root = repo_root();
-    let readme = fs::read_to_string(root.join("README.md")).unwrap();
+    let readme = fs::read_to_string(root.join("README.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
     let spec = "< examples/orders.csv | csv | json add $total = $qty * $amount | pick $total > /100/ | spec $customer 1 / spent / next $total next | console";
     assert!(
         readme.contains(spec),
