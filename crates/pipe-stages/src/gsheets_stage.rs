@@ -4,7 +4,9 @@
 //! Reader: `gsheets <url-or-id> [SHEET <sheet>] [RANGE <A1:Z99>] [NOHEADERS]
 //! [TOKEN ENV <var>] [KEYFILE <path>]`. Must be first. With no credentials,
 //! a public sheet is read through Google's CSV export. With a bearer token
-//! or a service account JSON key, the Sheets API v4 is used.
+//! or a service account JSON key, the Sheets API v4 is used. Credentials go
+//! to Google or to `PIPE_GSHEETS_API_BASE`, never to a host taken from the
+//! spreadsheet URL.
 //!
 //! Writer: `gsheets write <url-or-id> [SHEET <sheet>] [RANGE <A1:Z99>]
 //! [APPEND|REPLACE] [TOKEN ENV <var>] [KEYFILE <path>]`. Must not be first.
@@ -240,12 +242,18 @@ fn is_google_origin(origin: &str) -> bool {
         || host.ends_with(".google.com")
 }
 
+fn env_base(var: &str) -> Option<String> {
+    std::env::var(var)
+        .ok()
+        .map(|v| v.trim().trim_end_matches('/').to_string())
+        .filter(|v| !v.is_empty())
+}
+
+/// Public CSV export host. `PIPE_GSHEETS_EXPORT_BASE` wins. A non-Google
+/// spreadsheet URL origin is used only on this unauthenticated path.
 pub(crate) fn export_base(origin: Option<&str>) -> String {
-    if let Ok(v) = std::env::var(ENV_EXPORT_BASE) {
-        let v = v.trim().trim_end_matches('/').to_string();
-        if !v.is_empty() {
-            return v;
-        }
+    if let Some(v) = env_base(ENV_EXPORT_BASE) {
+        return v;
     }
     if let Some(o) = origin {
         if !is_google_origin(o) {
@@ -255,19 +263,10 @@ pub(crate) fn export_base(origin: Option<&str>) -> String {
     DEFAULT_EXPORT_BASE.to_string()
 }
 
-pub(crate) fn api_base(origin: Option<&str>) -> String {
-    if let Ok(v) = std::env::var(ENV_API_BASE) {
-        let v = v.trim().trim_end_matches('/').to_string();
-        if !v.is_empty() {
-            return v;
-        }
-    }
-    if let Some(o) = origin {
-        if !is_google_origin(o) {
-            return o.trim_end_matches('/').to_string();
-        }
-    }
-    DEFAULT_API_BASE.to_string()
+/// Sheets API v4 host. Google credentials go here, never to a host taken
+/// from the spreadsheet URL. Set `PIPE_GSHEETS_API_BASE` for a mock.
+pub(crate) fn api_base() -> String {
+    env_base(ENV_API_BASE).unwrap_or_else(|| DEFAULT_API_BASE.to_string())
 }
 
 const EXCEL_MAX_COL: u32 = 16_384;
@@ -350,7 +349,7 @@ fn run_gsheets(ctx: &mut StageCtx, spec: GsheetsSpec) {
         return;
     }
 
-    let creds = match resolve_credentials(ctx, spec.auth.as_ref(), spec.target.origin.as_deref()) {
+    let creds = match resolve_credentials(ctx, spec.auth.as_ref()) {
         Ok(c) => c,
         Err(e) => {
             ctx.fail(format!("GSHEETS: {e}"));
@@ -392,7 +391,6 @@ pub(crate) struct Credentials {
 pub(crate) fn resolve_credentials(
     ctx: &mut StageCtx,
     explicit: Option<&GsheetsAuth>,
-    origin: Option<&str>,
 ) -> Result<Option<Credentials>, String> {
     match explicit {
         Some(GsheetsAuth::TokenEnv(var)) => {
@@ -401,7 +399,7 @@ pub(crate) fn resolve_credentials(
             Ok(Some(bearer_creds(value)))
         }
         Some(GsheetsAuth::KeyFile(path)) => {
-            let token = service_account_token(ctx, path, origin)?;
+            let token = service_account_token(ctx, path)?;
             Ok(Some(bearer_creds(token)))
         }
         None => {
@@ -412,7 +410,7 @@ pub(crate) fn resolve_credentials(
             }
             if let Ok(path) = std::env::var(ENV_KEYFILE) {
                 if !path.is_empty() {
-                    let token = service_account_token(ctx, &path, origin)?;
+                    let token = service_account_token(ctx, &path)?;
                     return Ok(Some(bearer_creds(token)));
                 }
             }
@@ -440,17 +438,13 @@ pub(crate) fn credentials_help() -> &'static str {
     "GSHEETS WRITE needs TOKEN ENV or KEYFILE (or set GOOGLE_SHEETS_TOKEN or GOOGLE_APPLICATION_CREDENTIALS)"
 }
 
-fn service_account_token(
-    ctx: &mut StageCtx,
-    path: &str,
-    origin: Option<&str>,
-) -> Result<String, String> {
+fn service_account_token(ctx: &mut StageCtx, path: &str) -> Result<String, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("file read {path}: {e}"))?;
     let key = parse_service_account(&text)?;
     let jwt = sign_service_account_jwt(&key)?;
     let mut redactor = Redactor::new();
     redactor.add(&jwt);
-    let token_uri = override_token_uri(&key.token_uri, origin);
+    let token_uri = key.token_uri.clone();
     let body = format!(
         "grant_type={}&assertion={}",
         encode_query("urn:ietf:params:oauth:grant-type:jwt-bearer"),
@@ -476,22 +470,6 @@ fn service_account_token(
         .filter(|s| !s.is_empty())
         .map(|s| s.to_string())
         .ok_or_else(|| "token endpoint did not return an access_token".to_string())
-}
-
-fn override_token_uri(token_uri: &str, origin: Option<&str>) -> String {
-    if let Some(o) = origin {
-        if !is_google_origin(o) {
-            if let Some(path) = token_uri
-                .split("://")
-                .nth(1)
-                .and_then(|r| r.find('/').map(|i| &r[i..]))
-            {
-                return format!("{}{path}", o.trim_end_matches('/'));
-            }
-            return format!("{}/token", o.trim_end_matches('/'));
-        }
-    }
-    token_uri.to_string()
 }
 
 pub(crate) struct ServiceAccountKey {
@@ -924,7 +902,7 @@ fn read_api(
         None => spec.sheet.clone(),
     };
     let range = api_range(sheet.as_deref(), spec.range.as_deref());
-    let base = api_base(spec.target.origin.as_deref());
+    let base = api_base();
     let url = format!(
         "{base}/v4/spreadsheets/{}/values/{}?valueRenderOption=UNFORMATTED_VALUE",
         encode_path(&spec.target.id),
@@ -966,7 +944,7 @@ fn resolve_sheet_title(
     let gid: i64 = gid
         .parse()
         .map_err(|_| format!("gid {gid} is not a number"))?;
-    let base = api_base(spec.target.origin.as_deref());
+    let base = api_base();
     let url = format!(
         "{base}/v4/spreadsheets/{}?fields=sheets.properties(sheetId,title)",
         encode_path(&spec.target.id)

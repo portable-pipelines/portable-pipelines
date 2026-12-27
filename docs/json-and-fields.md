@@ -1979,6 +1979,16 @@ A missing spreadsheet, a 401 or 403 from Google, or an invalid RANGE
 fails the stage with a clear message. Tokens and private keys never
 appear in that message.
 
+A spreadsheet URL is only used to pick the spreadsheet ID and an
+optional `gid`. Google credentials go to Google's Sheets API at
+`https://sheets.googleapis.com`, and a service account JWT is exchanged
+at the `token_uri` in the key file (usually
+`https://oauth2.googleapis.com/token`). They are not sent to another
+host named in the URL. To talk to a different Sheets-compatible API
+host, set `PIPE_GSHEETS_API_BASE` to that origin. Public CSV export
+uses `https://docs.google.com`, or `PIPE_GSHEETS_EXPORT_BASE` when you
+set it.
+
 ### GSHEETS WRITE
 
 `gsheets write` reads JSON object records and writes them into a

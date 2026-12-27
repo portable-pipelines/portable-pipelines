@@ -161,6 +161,8 @@ pub struct Client {
     agent: Agent,
 }
 
+const MAX_REDIRECTS: u32 = 10;
+
 impl Client {
     pub fn new(timeout: Duration) -> Self {
         Self {
@@ -170,28 +172,87 @@ impl Client {
 
     pub fn send(&self, req: &HttpRequest) -> Result<(HttpResponse, Redactor), HttpError> {
         let mut redactor = Redactor::new();
-        let resolved = resolve_headers(req, &mut redactor)?;
+        let mut headers = resolve_headers(req, &mut redactor)?;
         let started = Instant::now();
-        let result = dispatch(&self.agent, req.method, &req.url, &resolved, &req.body);
-        let elapsed = started.elapsed();
-        match result {
-            Ok(mut resp) => {
-                let status = resp.status().as_u16();
-                let headers = collect_headers(resp.headers(), &redactor);
-                let body = read_body(&mut resp).map_err(|e| ureq_error(&req.url, e, elapsed))?;
-                Ok((
-                    HttpResponse {
-                        url: req.url.clone(),
-                        status,
-                        headers,
-                        body,
-                        elapsed,
-                    },
-                    redactor,
-                ))
+        let mut url = req.url.clone();
+        let mut method = req.method;
+        let mut body = req.body.clone();
+
+        for hop in 0..=MAX_REDIRECTS {
+            let pairs: Vec<(String, String)> = headers
+                .iter()
+                .map(|h| (h.name.clone(), h.value.clone()))
+                .collect();
+            let result = dispatch(&self.agent, method, &url, &pairs, &body);
+            let elapsed = started.elapsed();
+            match result {
+                Ok(mut resp) => {
+                    let status = resp.status().as_u16();
+                    let resp_headers = collect_headers(resp.headers(), &redactor);
+                    if hop < MAX_REDIRECTS {
+                        if let Some((next_method, keep_body, location)) =
+                            follow_redirect(status, method, &resp_headers)
+                        {
+                            let next_url = match resolve_location(&url, &location) {
+                                Some(u) => u,
+                                None => {
+                                    let body = read_body(&mut resp)
+                                        .map_err(|e| ureq_error(&req.url, e, elapsed))?;
+                                    return Ok((
+                                        HttpResponse {
+                                            url: req.url.clone(),
+                                            status,
+                                            headers: resp_headers,
+                                            body,
+                                            elapsed,
+                                        },
+                                        redactor,
+                                    ));
+                                }
+                            };
+                            drop(resp);
+                            if !same_origin(&url, &next_url) {
+                                headers.retain(|h| !h.credential);
+                            }
+                            headers.retain(|h| !is_redirect_hop_header(&h.name));
+                            if !keep_body {
+                                body = Vec::new();
+                                headers.retain(|h| !h.name.eq_ignore_ascii_case("content-type"));
+                            }
+                            method = next_method;
+                            url = next_url;
+                            continue;
+                        }
+                    } else if is_redirect_status(status) {
+                        return Err(HttpError {
+                            url: req.url.clone(),
+                            status: Some(status),
+                            message: format!("too many redirects for {}", req.url),
+                            timeout: false,
+                        });
+                    }
+                    let body =
+                        read_body(&mut resp).map_err(|e| ureq_error(&req.url, e, elapsed))?;
+                    return Ok((
+                        HttpResponse {
+                            url: req.url.clone(),
+                            status,
+                            headers: resp_headers,
+                            body,
+                            elapsed,
+                        },
+                        redactor,
+                    ));
+                }
+                Err(e) => return Err(ureq_error(&req.url, e, elapsed)),
             }
-            Err(e) => Err(ureq_error(&req.url, e, elapsed)),
         }
+        Err(HttpError {
+            url: req.url.clone(),
+            status: None,
+            message: format!("too many redirects for {}", req.url),
+            timeout: false,
+        })
     }
 }
 
@@ -201,6 +262,9 @@ fn build_agent(timeout: Duration) -> Agent {
         .http_status_as_error(false)
         .timeout_global(Some(timeout))
         .timeout_per_call(Some(timeout))
+        // Follow redirects in Client::send so credential headers can be
+        // dropped on a cross-origin hop. ureq would keep custom ones.
+        .max_redirects(0)
         .tls_config(tls)
         .user_agent(format!("pipe/{}", env!("CARGO_PKG_VERSION")))
         // One response per TCP connection (the mock and many servers send
@@ -244,18 +308,24 @@ fn root_certs() -> RootCerts {
     }
 }
 
+struct ResolvedHeader {
+    name: String,
+    value: String,
+    credential: bool,
+}
+
 fn resolve_headers(
     req: &HttpRequest,
     redactor: &mut Redactor,
-) -> Result<Vec<(String, String)>, HttpError> {
+) -> Result<Vec<ResolvedHeader>, HttpError> {
     let mut out = Vec::with_capacity(req.headers.len());
     for h in &req.headers {
-        let value = match &h.value {
-            HeaderValue::Literal(v) => v.clone(),
+        let (value, from_secret) = match &h.value {
+            HeaderValue::Literal(v) => (v.clone(), false),
             HeaderValue::Env(secret) => match secret.get() {
                 Ok(v) => {
                     redactor.add(&v);
-                    v
+                    (v, true)
                 }
                 Err(msg) => {
                     return Err(HttpError {
@@ -270,11 +340,11 @@ fn resolve_headers(
                 Ok(v) => {
                     redactor.add(&v);
                     if v.len() >= 7 && v[..7].eq_ignore_ascii_case("bearer ") {
-                        v
+                        (v, true)
                     } else {
                         let prefixed = format!("Bearer {v}");
                         redactor.add(&prefixed);
-                        prefixed
+                        (prefixed, true)
                     }
                 }
                 Err(msg) => {
@@ -287,9 +357,152 @@ fn resolve_headers(
                 }
             },
         };
-        out.push((h.name.clone(), value));
+        let credential = from_secret || header_is_sensitive(&h.name);
+        out.push(ResolvedHeader {
+            name: h.name.clone(),
+            value,
+            credential,
+        });
     }
     Ok(out)
+}
+
+fn is_redirect_status(status: u16) -> bool {
+    matches!(status, 301 | 302 | 303 | 307 | 308)
+}
+
+/// If this 3xx should be followed, the next method, whether the body is kept,
+/// and the Location value. Matches ureq: 307/308 with a body method or DELETE
+/// is not followed; 301/302/303 become GET (HEAD stays HEAD).
+fn follow_redirect(
+    status: u16,
+    method: Method,
+    headers: &[(String, String)],
+) -> Option<(Method, bool, String)> {
+    if !is_redirect_status(status) {
+        return None;
+    }
+    let location = headers
+        .iter()
+        .find(|(n, _)| n.eq_ignore_ascii_case("location"))
+        .map(|(_, v)| v.trim().to_string())
+        .filter(|v| !v.is_empty())?;
+    if status == 307 || status == 308 {
+        if method.default_sends_body() || matches!(method, Method::Delete) {
+            return None;
+        }
+        return Some((method, true, location));
+    }
+    if matches!(method, Method::Head) {
+        Some((Method::Head, false, location))
+    } else {
+        Some((Method::Get, false, location))
+    }
+}
+
+fn is_redirect_hop_header(name: &str) -> bool {
+    name.eq_ignore_ascii_case("host")
+        || name.eq_ignore_ascii_case("content-length")
+        || name.eq_ignore_ascii_case("transfer-encoding")
+        || name.eq_ignore_ascii_case("connection")
+}
+
+/// Scheme, host (lowercase), and effective port. `None` when the URL is not
+/// `http` or `https`.
+fn origin_parts(url: &str) -> Option<(String, String, u16)> {
+    let (scheme, rest) = url.split_once("://")?;
+    let scheme = scheme.to_ascii_lowercase();
+    if scheme != "http" && scheme != "https" {
+        return None;
+    }
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.is_empty() {
+        return None;
+    }
+    let hostport = match authority.rsplit_once('@') {
+        Some((_, h)) => h,
+        None => authority,
+    };
+    let (host, port) = if let Some(rest) = hostport.strip_prefix('[') {
+        let end = rest.find(']')?;
+        let host = rest[..end].to_ascii_lowercase();
+        let after = &rest[end + 1..];
+        let port = if let Some(p) = after.strip_prefix(':') {
+            p.parse().ok()?
+        } else {
+            default_port(&scheme)
+        };
+        (host, port)
+    } else if let Some((h, p)) = hostport.rsplit_once(':') {
+        if p.bytes().all(|b| b.is_ascii_digit()) {
+            (h.to_ascii_lowercase(), p.parse().ok()?)
+        } else {
+            (hostport.to_ascii_lowercase(), default_port(&scheme))
+        }
+    } else {
+        (hostport.to_ascii_lowercase(), default_port(&scheme))
+    };
+    if host.is_empty() {
+        return None;
+    }
+    Some((scheme, host, port))
+}
+
+fn default_port(scheme: &str) -> u16 {
+    if scheme == "https" {
+        443
+    } else {
+        80
+    }
+}
+
+fn same_origin(a: &str, b: &str) -> bool {
+    match (origin_parts(a), origin_parts(b)) {
+        (Some(x), Some(y)) => x == y,
+        _ => false,
+    }
+}
+
+fn resolve_location(base: &str, location: &str) -> Option<String> {
+    let loc = location.trim();
+    if loc.is_empty() {
+        return None;
+    }
+    let loc = loc.split('#').next().unwrap_or(loc);
+    if let Some((scheme, _)) = loc.split_once("://") {
+        let scheme = scheme.to_ascii_lowercase();
+        if scheme != "http" && scheme != "https" {
+            return None;
+        }
+        return Some(loc.to_string());
+    }
+    let (base_scheme, rest) = base.split_once("://")?;
+    let base_scheme = base_scheme.to_ascii_lowercase();
+    if base_scheme != "http" && base_scheme != "https" {
+        return None;
+    }
+    if let Some(stripped) = loc.strip_prefix("//") {
+        return Some(format!("{base_scheme}://{stripped}"));
+    }
+    let auth_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let prefix = format!("{base_scheme}://{}", &rest[..auth_end]);
+    if loc.starts_with('/') {
+        return Some(format!("{prefix}{loc}"));
+    }
+    let path_and_more = if auth_end < rest.len() && rest.as_bytes()[auth_end] == b'/' {
+        &rest[auth_end..]
+    } else {
+        "/"
+    };
+    let path = path_and_more
+        .split(['?', '#'])
+        .next()
+        .unwrap_or(path_and_more);
+    let dir = match path.rfind('/') {
+        Some(i) => &path[..=i],
+        None => "/",
+    };
+    Some(format!("{prefix}{dir}{loc}"))
 }
 
 fn collect_headers(headers: &ureq::http::HeaderMap, redactor: &Redactor) -> Vec<(String, String)> {
@@ -759,6 +972,179 @@ mod tests {
             err.timeout || err.message.contains("timed out") || err.message.contains("timeout"),
             "{}",
             err.message
+        );
+    }
+
+    fn header_of<'a>(req: &'a crate::mock::CapturedRequest, name: &str) -> Option<&'a str> {
+        req.headers
+            .iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
+    }
+
+    #[test]
+    fn same_origin_redirect_keeps_credential_headers() {
+        use crate::mock::{MockResponse, MockServer};
+        std::env::set_var("PIPE_NET_API_KEY", "dummy-azure-key");
+        let mut last = None;
+        for _ in 0..8 {
+            let server = MockServer::spawn(|req, _| match req.path.as_str() {
+                "/go" => MockResponse::redirect("/echo"),
+                "/echo" => MockResponse::text(200, "ok"),
+                _ => MockResponse::status(404),
+            });
+            let req = HttpRequest {
+                method: Method::Get,
+                url: server.url("/go"),
+                headers: vec![
+                    Header {
+                        name: "api-key".into(),
+                        value: HeaderValue::Env(Secret::from_env("PIPE_NET_API_KEY")),
+                    },
+                    Header {
+                        name: "Authorization".into(),
+                        value: HeaderValue::Literal("Bearer dummy-bearer".into()),
+                    },
+                    Header {
+                        name: "Accept".into(),
+                        value: HeaderValue::Literal("application/json".into()),
+                    },
+                ],
+                body: Vec::new(),
+            };
+            match client().send(&req) {
+                Ok((resp, _)) => {
+                    assert_eq!(resp.status, 200);
+                    let log = server.log();
+                    let echo = log.iter().find(|r| r.path == "/echo").expect("followed");
+                    assert_eq!(header_of(echo, "api-key"), Some("dummy-azure-key"));
+                    assert_eq!(
+                        header_of(echo, "authorization"),
+                        Some("Bearer dummy-bearer")
+                    );
+                    assert_eq!(header_of(echo, "accept"), Some("application/json"));
+                    std::env::remove_var("PIPE_NET_API_KEY");
+                    return;
+                }
+                Err(e) => last = Some(e),
+            }
+        }
+        std::env::remove_var("PIPE_NET_API_KEY");
+        panic!("{}", last.unwrap());
+    }
+
+    #[test]
+    fn cross_origin_redirect_drops_credential_headers() {
+        use crate::mock::{MockResponse, MockServer};
+        std::env::set_var("PIPE_NET_API_KEY", "dummy-azure-key");
+        std::env::set_var("PIPE_NET_CUSTOM", "dummy-env-header");
+        let mut last = None;
+        for _ in 0..8 {
+            let dest = MockServer::spawn(|req, _| match req.path.as_str() {
+                "/echo" => MockResponse::text(200, "ok"),
+                _ => MockResponse::status(404),
+            });
+            let dest_url = dest.url("/echo");
+            let src = MockServer::spawn({
+                let dest_url = dest_url.clone();
+                move |req, _| match req.path.as_str() {
+                    "/go" => MockResponse::redirect(&dest_url),
+                    _ => MockResponse::status(404),
+                }
+            });
+            let req = HttpRequest {
+                method: Method::Get,
+                url: src.url("/go"),
+                headers: vec![
+                    Header {
+                        name: "api-key".into(),
+                        value: HeaderValue::Env(Secret::from_env("PIPE_NET_API_KEY")),
+                    },
+                    Header {
+                        name: "Authorization".into(),
+                        value: HeaderValue::Literal("Bearer dummy-bearer".into()),
+                    },
+                    Header {
+                        name: "Cookie".into(),
+                        value: HeaderValue::Literal("session=dummy-cookie".into()),
+                    },
+                    Header {
+                        name: "X-Trace".into(),
+                        value: HeaderValue::Env(Secret::from_env("PIPE_NET_CUSTOM")),
+                    },
+                    Header {
+                        name: "Accept".into(),
+                        value: HeaderValue::Literal("application/json".into()),
+                    },
+                ],
+                body: Vec::new(),
+            };
+            match client().send(&req) {
+                Ok((resp, _)) => {
+                    assert_eq!(resp.status, 200);
+                    let first = src.log();
+                    let go = first.iter().find(|r| r.path == "/go").expect("first hop");
+                    assert_eq!(header_of(go, "api-key"), Some("dummy-azure-key"));
+                    let echo = dest
+                        .log()
+                        .into_iter()
+                        .find(|r| r.path == "/echo")
+                        .expect("followed");
+                    assert!(
+                        header_of(&echo, "api-key").is_none(),
+                        "api-key must not follow a cross-origin redirect: {:?}",
+                        echo.headers
+                    );
+                    assert!(
+                        header_of(&echo, "authorization").is_none(),
+                        "Authorization must not follow a cross-origin redirect"
+                    );
+                    assert!(
+                        header_of(&echo, "cookie").is_none(),
+                        "Cookie must not follow a cross-origin redirect"
+                    );
+                    assert!(
+                        header_of(&echo, "x-trace").is_none(),
+                        "ENV-loaded headers must not follow a cross-origin redirect"
+                    );
+                    assert_eq!(header_of(&echo, "accept"), Some("application/json"));
+                    std::env::remove_var("PIPE_NET_API_KEY");
+                    std::env::remove_var("PIPE_NET_CUSTOM");
+                    return;
+                }
+                Err(e) => last = Some(e),
+            }
+        }
+        std::env::remove_var("PIPE_NET_API_KEY");
+        std::env::remove_var("PIPE_NET_CUSTOM");
+        panic!("{}", last.unwrap());
+    }
+
+    #[test]
+    fn https_to_http_is_not_same_origin() {
+        assert!(same_origin(
+            "https://api.example.com/v1",
+            "https://api.example.com/v2"
+        ));
+        assert!(!same_origin(
+            "https://api.example.com/v1",
+            "http://api.example.com/v1"
+        ));
+        assert!(!same_origin(
+            "http://127.0.0.1:1/go",
+            "http://127.0.0.1:2/echo"
+        ));
+        assert!(!same_origin(
+            "https://good.example/a",
+            "https://evil.example/a"
+        ));
+        assert_eq!(
+            resolve_location("http://127.0.0.1:9/go", "/echo").as_deref(),
+            Some("http://127.0.0.1:9/echo")
+        );
+        assert_eq!(
+            resolve_location("http://127.0.0.1:9/dir/go", "echo").as_deref(),
+            Some("http://127.0.0.1:9/dir/echo")
         );
     }
 }

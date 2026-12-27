@@ -165,7 +165,7 @@ GSHEETS url-or-id [SHEET sheet] [RANGE A1:Z99] [NOHEADERS] [TOKEN ENV variable] 
 GSHEETS WRITE url-or-id [SHEET sheet] [RANGE A1:Z99] [APPEND|REPLACE] [TOKEN ENV variable] [KEYFILE path]
 ```
 
-The reader fetches a Google spreadsheet and writes one JSON object per row. It must be first. A public sheet (Anyone with the link can view) uses the CSV export and needs no credentials. TOKEN ENV or KEYFILE (or `GOOGLE_SHEETS_TOKEN` / `GOOGLE_APPLICATION_CREDENTIALS`) is required for a private sheet and for WRITE. Header handling matches EXCEL. Authenticated reads use Sheets API v4 `UNFORMATTED_VALUE`. The writer reads JSON objects and writes them with `valueInputOption=RAW`. REPLACE is the default. WRITE must not be first. It copies records through when its output is connected.
+The reader fetches a Google spreadsheet and writes one JSON object per row. It must be first. A public sheet (Anyone with the link can view) uses the CSV export and needs no credentials. TOKEN ENV or KEYFILE (or `GOOGLE_SHEETS_TOKEN` / `GOOGLE_APPLICATION_CREDENTIALS`) is required for a private sheet and for WRITE. Credentials go to Google or `PIPE_GSHEETS_API_BASE`, not to a host taken from the spreadsheet URL. Header handling matches EXCEL. Authenticated reads use Sheets API v4 `UNFORMATTED_VALUE`. The writer reads JSON objects and writes them with `valueInputOption=RAW`. REPLACE is the default. WRITE must not be first. It copies records through when its output is connected.
 
 ## 6. What this increment leaves out
 

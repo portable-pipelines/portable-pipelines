@@ -5,6 +5,32 @@ workspace version in `Cargo.toml`.
 
 ## [Unreleased]
 
+- **Security.** `GSHEETS` no longer sends Google credentials to a
+  non-Google host named in a spreadsheet URL. Bearer tokens
+  (`TOKEN ENV`, `GOOGLE_SHEETS_TOKEN`) and service-account JWTs go to
+  `https://sheets.googleapis.com` and the key file's `token_uri`, or to
+  `PIPE_GSHEETS_API_BASE` when that variable is set. Public
+  unauthenticated CSV export is unchanged. User page:
+  [docs/json-and-fields.md](docs/json-and-fields.md).
+
+- **Security.** The shared HTTP client no longer forwards credential
+  headers when a redirect leaves the original origin, including an
+  HTTPS-to-HTTP downgrade. That covers `Authorization`, `Cookie`, Azure
+  OpenAI's `api-key`, and headers loaded from environment variables.
+  Same-origin redirects still follow and still send those headers.
+  User page: [docs/outside-world.md](docs/outside-world.md).
+
+- **Dependencies.** Lockfile-only, and only the security and yanked
+  crates: `serde_json` 1.0.157 (RUSTSEC-2026-0649, 0650, 0659),
+  `url` 2.5.9 (RUSTSEC-2026-0592) with `form_urlencoded` 1.2.3, yanked
+  `serde` 1.0.230 (and matching `serde_core` / `serde_derive`),
+  `pin-project-lite` 0.2.19, and `owned_ttf_parser` 0.25.3 with
+  `ab_glyph` 0.2.33 (the older `ab_glyph` does not build against the
+  unyanked parser). `calamine` 0.35, `quick-xml` 0.39.4,
+  `libsqlite3-sys` 0.30.1, `zip` 7.4.0, and `rsa` 0.9 stay: the patched
+  lines need Rust 1.88+ or a breaking crate bump, and the workspace
+  MSRV is 1.85.
+
 - **LLM** stage, behind the `llm` cargo feature (on by default, and
   included with `http`, `parquet`, `arrow`, `sqlite`, `excel`, and
   `gsheets` in `pipe-cli` and `pipe-gui`). The stage is
