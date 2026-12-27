@@ -5,6 +5,8 @@ workspace version in `Cargo.toml`.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-27
+
 - **Security.** `GSHEETS` no longer sends Google credentials to a
   non-Google host named in a spreadsheet URL. Bearer tokens
   (`TOKEN ENV`, `GOOGLE_SHEETS_TOKEN`) and service-account JWTs go to
@@ -1020,6 +1022,7 @@ What ships:
 This release does not publish crates to crates.io. The workspace crates set
 `publish = false` (the `pipe-cli` crate name is already taken there).
 
+[0.7.0]: https://github.com/portable-pipelines/portable-pipelines/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/portable-pipelines/portable-pipelines/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/portable-pipelines/portable-pipelines/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/portable-pipelines/portable-pipelines/compare/v0.4.0...v0.4.1
