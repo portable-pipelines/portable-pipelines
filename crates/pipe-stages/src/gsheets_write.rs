@@ -131,7 +131,7 @@ pub fn run_gsheets_write(ctx: &mut StageCtx, spec: GsheetsWriteSpec) {
         }
     }
 
-    let creds = match resolve_credentials(ctx, spec.auth.as_ref(), spec.target.origin.as_deref()) {
+    let creds = match resolve_credentials(ctx, spec.auth.as_ref()) {
         Ok(Some(c)) => c,
         Ok(None) => {
             ctx.fail(credentials_help().to_string());
@@ -186,7 +186,7 @@ fn write_sheet(
     rows: &[Value],
 ) -> Result<(), String> {
     let range = api_range(spec.sheet.as_deref(), spec.range.as_deref());
-    let base = api_base(spec.target.origin.as_deref());
+    let base = api_base();
     let id = encode_path(&spec.target.id);
     let encoded_range = encode_path(&range);
 

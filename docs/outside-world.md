@@ -72,7 +72,11 @@ not need it.
 environment when the request is sent. A literal value for `Authorization`,
 `Cookie`, or a key-like header is rejected, with a hint to use `ENV`. Secret
 values never appear in messages, the trace, `ENVELOPE` headers, or the GUI
-Records pane. `HTTPS_PROXY` and `NO_PROXY` are honoured.
+Records pane. `HTTPS_PROXY` and `NO_PROXY` are honoured. Redirects on the
+same origin keep those headers. A redirect to another host, or from HTTPS
+to HTTP, drops `Authorization`, `Cookie`, `api-key`, and any other
+credential or environment-loaded header so the secret stays with the host
+you named.
 
 `RETRY n` retries on connection errors, on 429 (and respects `Retry-After`),
 and on 5xx, with backoff. `TIMEOUT seconds` is per request (the default is 30).

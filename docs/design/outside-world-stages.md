@@ -42,6 +42,14 @@ A `Redactor` remembers the values that were read and replaces them with
 `***` in messages, trace lines, `ENVELOPE` headers, error text, and record
 bytes the GUI Records pane would show.
 
+The shared client follows redirects itself. Credential headers — names
+that `header_is_sensitive` matches, plus any value loaded from `ENV` or
+`BearerEnv` — are kept only when the next URL has the same origin
+(scheme, host, and port). They are dropped on a cross-origin hop and on
+an HTTPS-to-HTTP downgrade. `Authorization` and `Cookie` are included in
+that set; so is Azure OpenAI's `api-key`. Ordinary headers such as
+`Accept` still follow.
+
 `HTTPS_PROXY` and `NO_PROXY` are read when the HTTP client is built.
 
 ## Secondary output
