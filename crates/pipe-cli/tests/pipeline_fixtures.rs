@@ -447,6 +447,28 @@ fn pipeline_fixtures_run() {
 }
 
 #[test]
+fn root_readme_opening_example_is_the_orders_csv_pipe() {
+    let root = repo_root();
+    std::env::set_current_dir(&root).expect("chdir repo root");
+    let readme = fs::read_to_string(root.join("README.md")).unwrap();
+    let spec = "< examples/orders.csv | csv | json add $total = $qty * $amount | pick $total > /100/ | spec $customer 1 / spent / next $total next | console";
+    assert!(
+        readme.contains(spec),
+        "root README opening example must keep this specification"
+    );
+    let got = run_case(spec).expect("opening example should run");
+    assert_eq!(
+        got.primary,
+        vec!["Ann spent 360".to_string(), "Cam spent 400".to_string()]
+    );
+    let output_block = "```text\nAnn spent 360\nCam spent 400\n```";
+    assert!(
+        readme.contains(output_block),
+        "root README must show the actual output of the opening example as one record per line"
+    );
+}
+
+#[test]
 fn readme_harvest_covers_every_pipe_line() {
     let readme = fs::read_to_string(repo_root().join("docs/examples-reference.md")).unwrap();
     let listed = extract_readme_pipes(&readme);

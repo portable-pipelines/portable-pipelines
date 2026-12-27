@@ -5,6 +5,10 @@ workspace version in `Cargo.toml`.
 
 ## [Unreleased]
 
+- **Docs.** The root README now opens with a short welcome, download
+  links that follow the latest release, and a worked CSV example, then
+  the status and build notes.
+
 ## [0.7.0] - 2026-12-27
 
 - **Security.** `GSHEETS` no longer sends Google credentials to a
