@@ -4,8 +4,6 @@
 
 Portable Pipelines is a portable implementation of IBM's **CMS Pipelines** (z/VM) for Windows, macOS, and Linux.
 
-Remember typing a pipeline and watching a file's records pass from one stage to the next? You could pick out the records you wanted, sort them, look up matching information, and write the result, all with a single command. If you needed something different, you changed a stage and ran it again.
-
 John Hartmann created CMS Pipelines. He was a legend, a truly great man, and a friend and mentor to many. Today you can still write that kind of pipeline, now with CSV files, Excel workbooks, databases, and even language models.
 
 ## Download
