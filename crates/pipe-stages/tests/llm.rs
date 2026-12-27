@@ -320,6 +320,33 @@ fn first_stage_json_object() {
 }
 
 #[test]
+fn openrouter_keeps_slash_and_variant() {
+    retry_mock(
+        || {
+            MockServer::spawn(|req, _| {
+                if req.path == "/api/v1/chat/completions" {
+                    chat_ok("ok")
+                } else {
+                    MockResponse::status(404)
+                }
+            })
+        },
+        |srv| {
+            let ep = srv.url("/api/v1");
+            let out = try_spec_collect(&format!(
+                "llm openrouter:meta-llama/llama-3.3-70b-instruct:free /hi/ endpoint {ep}"
+            ))?;
+            assert_eq!(out, vec!["ok"]);
+            assert_eq!(
+                req_json(&srv.log()[0])["model"],
+                "meta-llama/llama-3.3-70b-instruct:free"
+            );
+            Ok(())
+        },
+    );
+}
+
+#[test]
 fn ollama_keeps_model_tag() {
     retry_mock(
         || {
@@ -367,6 +394,41 @@ fn openai_sends_bearer_and_uses_model() {
                 let log = srv.log();
                 assert_eq!(header(&log[0], "authorization"), "Bearer s3cret-llm-key");
                 assert_eq!(req_json(&log[0])["model"], "gpt-4o-mini");
+                Ok(())
+            },
+        );
+    });
+}
+
+#[test]
+fn openrouter_sends_bearer_and_uses_model() {
+    with_key("PIPE_LLM_OPENROUTER_KEY", "s3cret-openrouter-key", || {
+        retry_mock(
+            || {
+                MockServer::spawn(|req, _| {
+                    if req.path == "/api/v1/chat/completions" {
+                        let auth = header(req, "authorization").to_string();
+                        chat_ok(&format!("auth={auth}"))
+                    } else {
+                        MockResponse::status(404)
+                    }
+                })
+            },
+            |srv| {
+                let ep = srv.url("/api/v1");
+                let out = try_spec_collect(&format!(
+                    "llm openrouter:anthropic/claude-sonnet-4 /hi/ key env PIPE_LLM_OPENROUTER_KEY endpoint {ep}"
+                ))?;
+                assert_eq!(out.len(), 1, "{out:?}");
+                assert!(!out[0].contains("s3cret-openrouter-key"), "{out:?}");
+                assert!(out[0].starts_with("auth="), "{out:?}");
+                assert!(out[0].contains("***"), "{out:?}");
+                let log = srv.log();
+                assert_eq!(
+                    header(&log[0], "authorization"),
+                    "Bearer s3cret-openrouter-key"
+                );
+                assert_eq!(req_json(&log[0])["model"], "anthropic/claude-sonnet-4");
                 Ok(())
             },
         );
@@ -1033,8 +1095,11 @@ fn documented_examples_parse() {
     let specs = [
         r#"llm ollama:llama3.2 /List five fictional customers with city and total/ json | console"#,
         r#"< examples\reviews.csv | csv | llm azure:my-deployment /Rate the sentiment of this review: {$review_text}/ into $sentiment | console"#,
+        r#"< examples\reviews.csv | csv | llm openrouter:anthropic/claude-sonnet-4 /Rate the sentiment of this review: {$review_text}/ into $sentiment | console"#,
         r#"llm ollama:llama3.2 /Say hello in one line/ endpoint http://127.0.0.1:11434/v1"#,
         r#"llm openai:local-model /Say hello in one line/ key env LOCAL_LLM_KEY endpoint http://127.0.0.1:8080/v1"#,
+        r#"llm openrouter:anthropic/claude-sonnet-4 /Say hello in one line/"#,
+        r#"llm openrouter:meta-llama/llama-3.3-70b-instruct:free /Say hello in one line/"#,
     ];
     for spec in specs {
         parse_pipeline(spec).unwrap_or_else(|e| panic!("parse {spec:?}: {e}"));
@@ -1091,6 +1156,32 @@ fn custom_endpoint_does_not_send_openai_key() {
             |srv| {
                 let ep = srv.url("/v1");
                 let out = try_spec_collect(&format!("llm openai:gpt-4o-mini /hi/ endpoint {ep}"))?;
+                assert_eq!(out, vec!["ok"]);
+                assert!(header(&srv.log()[0], "authorization").is_empty());
+                Ok(())
+            },
+        );
+    });
+}
+
+#[test]
+fn custom_endpoint_does_not_send_openrouter_key() {
+    with_key("OPENROUTER_API_KEY", "should-not-send", || {
+        retry_mock(
+            || {
+                MockServer::spawn(|req, _| {
+                    if req.path == "/v1/chat/completions" {
+                        chat_ok("ok")
+                    } else {
+                        MockResponse::status(404)
+                    }
+                })
+            },
+            |srv| {
+                let ep = srv.url("/v1");
+                let out = try_spec_collect(&format!(
+                    "llm openrouter:anthropic/claude-sonnet-4 /hi/ endpoint {ep}"
+                ))?;
                 assert_eq!(out, vec!["ok"]);
                 assert!(header(&srv.log()[0], "authorization").is_empty());
                 Ok(())

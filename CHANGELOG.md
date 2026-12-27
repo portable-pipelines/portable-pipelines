@@ -62,6 +62,15 @@ workspace version in `Cargo.toml`.
   `pipe-net`'s mock server. User page:
   [docs/outside-world.md](docs/outside-world.md).
 
+- **LLM.** `openrouter:<model>` talks to OpenRouter's chat completions
+  API at `https://openrouter.ai/api/v1`. The default key is
+  `OPENROUTER_API_KEY`. Model IDs keep slashes and extra colons, so
+  `openrouter:anthropic/claude-sonnet-4` and
+  `openrouter:meta-llama/llama-3.3-70b-instruct:free` pass the model
+  through unchanged. `ENDPOINT` still does not send the default
+  provider key. User page:
+  [docs/outside-world.md](docs/outside-world.md).
+
 ## [0.6.0] - 2026-12-26
 
 - **GSHEETS** reader and writer, behind the `gsheets` cargo feature

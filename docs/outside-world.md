@@ -166,24 +166,27 @@ LLM provider:model dstring
 ### Providers
 
 The first operand is `provider:model`. The split is on the first colon, so
-an Ollama tag such as `llama3.2:latest` stays part of the model name.
+an Ollama tag such as `llama3.2:latest` stays part of the model name. An
+OpenRouter id such as `anthropic/claude-sonnet-4` or
+`meta-llama/llama-3.3-70b-instruct:free` stays part of the model name too.
 
 | Provider | Spelling | Default host | Key |
 |---|---|---|---|
 | OpenAI | `openai:<model>` | `https://api.openai.com/v1` | `OPENAI_API_KEY` |
 | Azure OpenAI | `azure:<deployment>` | `AZURE_OPENAI_ENDPOINT` plus `/openai/v1` (Azure OpenAI v1 API) | `AZURE_OPENAI_API_KEY` |
 | Ollama | `ollama:<model>` | `http://localhost:11434/v1` | none |
+| OpenRouter | `openrouter:<model>` | `https://openrouter.ai/api/v1` | `OPENROUTER_API_KEY` |
 
-All three use the OpenAI-compatible chat completions API. `ENDPOINT url`
+All four use the OpenAI-compatible chat completions API. `ENDPOINT url`
 points at another OpenAI-compatible root, such as
 `http://127.0.0.1:11434/v1`. Requests go to `{url}/chat/completions`. If
 the url already ends with `/chat/completions`, it is used as-is.
 
-`ENDPOINT` does not send `OPENAI_API_KEY` or `AZURE_OPENAI_API_KEY`. Those
-keys stay with that provider's own host. If the other host needs a key,
-pass `KEY ENV` (or `TOKEN ENV`) with a variable that holds that host's
-key, not the provider's production key. Ollama still needs no key unless
-you pass one.
+`ENDPOINT` does not send `OPENAI_API_KEY`, `AZURE_OPENAI_API_KEY`, or
+`OPENROUTER_API_KEY`. Those keys stay with that provider's own host. If
+the other host needs a key, pass `KEY ENV` (or `TOKEN ENV`) with a
+variable that holds that host's key, not the provider's production key.
+Ollama still needs no key unless you pass one.
 
 `KEY ENV variable` or `TOKEN ENV variable` names another environment
 variable for the key. A literal key on the command line is rejected. Key
@@ -192,7 +195,8 @@ values never appear in messages, the trace, or the GUI Records pane.
 `set OPENAI_API_KEY=paste-the-key-here` before a command that talks to
 OpenAI's own host. Azure on its own host needs `AZURE_OPENAI_API_KEY` and
 `AZURE_OPENAI_ENDPOINT` (the resource root, for example
-`https://myres.openai.azure.com`). Ollama needs no key.
+`https://myres.openai.azure.com`). OpenRouter on its own host needs
+`OPENROUTER_API_KEY`. Ollama needs no key.
 
 ### What the operands do
 
@@ -291,11 +295,26 @@ pipe "< examples\reviews.csv | csv | llm azure:my-deployment /Rate the sentiment
 {"review_text":"The fuel dock ran out of diesel on Saturday","stars":2,"sentiment":"negative"}
 ```
 
+### Sentiment through OpenRouter
+
+The same reviews file, with an OpenRouter model. The id after
+`openrouter:` is passed through unchanged, including the slash.
+
+```text
+set OPENROUTER_API_KEY=paste-the-key-here
+pipe "< examples\reviews.csv | csv | llm openrouter:anthropic/claude-sonnet-4 /Rate the sentiment of this review: {$review_text}/ into $sentiment | console"
+```
+
+```text
+{"review_text":"The marina office was helpful and the slip was clean","stars":5,"sentiment":"positive"}
+{"review_text":"The fuel dock ran out of diesel on Saturday","stars":2,"sentiment":"negative"}
+```
+
 ### Another OpenAI-compatible host
 
 `ENDPOINT` points the request at another host. It does not send
-`OPENAI_API_KEY` or `AZURE_OPENAI_API_KEY`. Ollama on this machine needs
-no key:
+`OPENAI_API_KEY`, `AZURE_OPENAI_API_KEY`, or `OPENROUTER_API_KEY`. Ollama
+on this machine needs no key:
 
 ```text
 pipe "llm ollama:llama3.2 /Say hello in one line/ endpoint http://127.0.0.1:11434/v1 | console"

@@ -1913,7 +1913,7 @@ const CATALOG: &[StageCatalogEntry] = &[
         1,
         Some(2),
         "LLM provider:model dstring [JSON] [INTO $field] [SYSTEM dstring] [KEY ENV variable | TOKEN ENV variable] [ENDPOINT url] [TIMEOUT seconds] [RETRY n] [PARALLEL n] [LIMIT n]",
-        "Sends a prompt to a language model, or one prompt per input record. Successful replies go to the primary output. Failures go to the secondary output when it is connected. Opening a graph does not call a model.",
+        "Sends a prompt to a language model, or one prompt per input record. Providers are openai, azure, ollama, and openrouter. Successful replies go to the primary output. Failures go to the secondary output when it is connected. Opening a graph does not call a model.",
         NONE,
         LLM_OUT,
     ),
@@ -2233,6 +2233,10 @@ mod tests {
         assert_eq!(default_stream_word(e, true, 1), Some("failed"));
         let help = e.help.to_ascii_lowercase();
         assert!(help.contains("language model"));
+        assert!(help.contains("openrouter"));
+        assert!(help.contains("openai"));
+        assert!(help.contains("azure"));
+        assert!(help.contains("ollama"));
         assert!(!help.contains("lane"));
         assert!(!help.contains("debugger"));
         assert!(!help.contains("ibm"));

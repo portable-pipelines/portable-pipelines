@@ -2427,6 +2427,10 @@ skip: calls a language model; not an offline record assertion
 < examples/reviews.csv | csv | llm azure:my-deployment /Rate the sentiment of this review: {$review_text}/ into $sentiment | console
 skip: calls a language model; not an offline record assertion
 
+%% readme-llm-openrouter-reviews
+< examples/reviews.csv | csv | llm openrouter:anthropic/claude-sonnet-4 /Rate the sentiment of this review: {$review_text}/ into $sentiment | console
+skip: calls a language model; not an offline record assertion
+
 %% readme-llm-openai-hello
 llm openai:gpt-4o-mini /Say hello in one line/ key env OPENAI_API_KEY | console
 skip: calls a language model; not an offline record assertion
